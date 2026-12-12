@@ -250,7 +250,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="logo">🌸</span>
-      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 3명</small></div>
+      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 4명</small></div>
     </div>
     <div class="rooms" id="roomList"><div class="label">회의실</div></div>
     <div class="roomsline"></div>
@@ -328,11 +328,12 @@
     {name:'승하', emoji:'👑', role:'팀장'},
     {name:'뜽하참모', emoji:'🟢', role:'피클 · 조사/실행/일정'},
     {name:'뜽하총괄', emoji:'🔵', role:'닷츠 · 종합/최종결론'},
-    {name:'뜽하비서', emoji:'🟣', role:'뮤즈 · 사주/아이디어'}
+    {name:'뜽하비서', emoji:'🟣', role:'뮤즈 · 사주/아이디어'},
+    {name:'뜽하신입', emoji:'🟡', role:'키링 · 서포트/리서치'}
   ];
   /* 각 에이전트의 마스코트 (avatars/{id}.png · 실패하면 이모지로 폴백) */
   var AVATAR = {
-    '승하':'crown', '뜽하참모':'sprout', '뜽하총괄':'spiral', '뜽하비서':'pen'
+    '승하':'crown', '뜽하참모':'sprout', '뜽하총괄':'spiral', '뜽하비서':'pen', '뜽하신입':'bolt'
   };
   function avatarSrc(name){
     var id = AVATAR[name];

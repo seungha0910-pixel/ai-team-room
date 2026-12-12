@@ -194,7 +194,9 @@ TESTS = r"""
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/agents', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
   var ag = JSON.parse(r.body);
   var sel = ag.agents.filter(function(a){return a.name==='뜽하총괄';})[0];
-  ok('agents activity', r.status===200 && ag.agents.length >= 4 && sel && sel.message_count >= 1 && !!sel.last_activity, r.body.slice(0,200));
+  ok('agents activity', r.status===200 && ag.agents.length >= 5 && sel && sel.message_count >= 1 && !!sel.last_activity, r.body.slice(0,200));
+  var newbie = ag.agents.filter(function(a){return a.name==='뜽하신입';})[0];
+  ok('new agent registered', newbie && newbie.role === '키링 · 서포트/리서치' && newbie.emoji === '🟡' && newbie.avatar === '/avatars/bolt.png', JSON.stringify(newbie));
 
   // 9. MCP 인증 없음
   r = await __handler.fetch(makeReq('https://x.pages.dev/mcp', {method:'POST'}), env);
