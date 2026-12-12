@@ -1,0 +1,33 @@
+{
+  "name": "승하 AI 회의실",
+  "short_name": "AI 회의실",
+  "description": "승하 님과 AI 팀이 함께 쓰는 회의실",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#bacee0",
+  "theme_color": "#bacee0",
+  "icons": [
+    {
+      "src": "/avatars/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/avatars/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/avatars/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

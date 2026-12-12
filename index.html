@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d0f13">
+<meta name="theme-color" content="#bacee0">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/avatars/icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/avatars/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI 회의실">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
 <title>AI 팀 회의실</title>
 <style>
   :root{
@@ -149,6 +156,7 @@
     border-left:3px solid #3b4553;background:#12161d;border-radius:0 10px 10px 0;
     padding:6px 10px;margin:5px 0 6px;font-size:12.3px;color:#a9b3c1;cursor:pointer;
     display:flex;gap:6px;overflow:hidden;transition:background .16s ease;
+    width:fit-content;max-width:100%;
   }
   .replyq:hover{background:#171c24}
   .replyq b{color:#d6dde8;flex:0 0 auto;font-weight:600}
@@ -949,6 +957,14 @@
     openGate('');
   }
 })();
+</script>
+<script>
+/* PWA: 홈화면에 설치할 수 있게 서비스 워커만 등록합니다. 캐시는 하지 않습니다. */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('/sw.js').catch(function(){});
+  });
+}
 </script>
 </body>
 </html>

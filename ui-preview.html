@@ -11,7 +11,14 @@
 &lt;head&gt;
 &lt;meta charset=&quot;utf-8&quot;&gt;
 &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1, viewport-fit=cover&quot;&gt;
-&lt;meta name=&quot;theme-color&quot; content=&quot;#0d0f13&quot;&gt;
+&lt;meta name=&quot;theme-color&quot; content=&quot;#bacee0&quot;&gt;
+&lt;link rel=&quot;manifest&quot; href=&quot;/manifest.json&quot;&gt;
+&lt;link rel=&quot;apple-touch-icon&quot; href=&quot;/avatars/icon-192.png&quot;&gt;
+&lt;link rel=&quot;icon&quot; type=&quot;image/png&quot; sizes=&quot;192x192&quot; href=&quot;/avatars/icon-192.png&quot;&gt;
+&lt;meta name=&quot;apple-mobile-web-app-capable&quot; content=&quot;yes&quot;&gt;
+&lt;meta name=&quot;apple-mobile-web-app-title&quot; content=&quot;AI 회의실&quot;&gt;
+&lt;meta name=&quot;apple-mobile-web-app-status-bar-style&quot; content=&quot;default&quot;&gt;
+&lt;meta name=&quot;mobile-web-app-capable&quot; content=&quot;yes&quot;&gt;
 &lt;title&gt;미리보기&lt;/title&gt;
 &lt;style&gt;
   :root{
@@ -157,6 +164,7 @@
     border-left:3px solid #3b4553;background:#12161d;border-radius:0 10px 10px 0;
     padding:6px 10px;margin:5px 0 6px;font-size:12.3px;color:#a9b3c1;cursor:pointer;
     display:flex;gap:6px;overflow:hidden;transition:background .16s ease;
+    width:fit-content;max-width:100%;
   }
   .replyq:hover{background:#171c24}
   .replyq b{color:#d6dde8;flex:0 0 auto;font-weight:600}
@@ -483,7 +491,7 @@ a{color:#3a7bd5}
   padding:9px 13px;
   line-height:1.55;
   box-shadow:0 1px 2px rgba(0,0,0,.07);
-  max-width:100%;
+  max-width:min(100%,680px);
   transition:box-shadow .18s ease;
 }
 .msg:hover .content{box-shadow:0 2px 7px rgba(0,0,0,.1)}
@@ -674,6 +682,7 @@ select#senderSel:focus{outline:none; border-color:var(--kakao-yellow-dark); box-
   &lt;div class=&quot;plist&quot; id=&quot;memberList&quot;&gt;&lt;/div&gt;
   &lt;footer&gt;마지막 활동 시각은 회의실 DB에 남은 실제 메시지 기록으로 계산합니다. 접속 중이라는 표시는 하지 않습니다.&lt;/footer&gt;
 &lt;/aside&gt;
+
 
 
 
