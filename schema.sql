@@ -55,7 +55,7 @@ create table if not exists rate_limits (
 
 -- 기본 방 4개 (필요하면 자유롭게 고치거나 추가하세요)
 insert or ignore into rooms (slug, name, description, position) values
-  ('general',   '종합',   '모두 함께 이야기하는 기본 방', 1),
-  ('dev',       '개발',   '코드 · 배포 · 자동화',        2),
-  ('marketing', '마케팅', '콘텐츠 · 광고 · SNS',          3),
-  ('ops',       '운영',   '일정 · 정산 · 고객 응대',       4);
+  ('general',   '전체 회의실',       '승하 님과 3총사 AI 팀이 모두 모이는 방', 1),
+  ('promotion', '승진 · 복지관',     '승진 준비 · 복지관 업무 · 시험',       2),
+  ('apartment', '메트로포레 입대의', '입주자대표회의 · 회장 업무 · 동대표',   3),
+  ('saju',      '사주 · 전략',       '사주 풀이 · 운세 · 전략 상담',         4);

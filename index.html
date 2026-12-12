@@ -250,7 +250,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="logo">🌸</span>
-      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 9명</small></div>
+      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 3명</small></div>
     </div>
     <div class="rooms" id="roomList"><div class="label">회의실</div></div>
     <div class="roomsline"></div>
@@ -267,7 +267,7 @@
       <button class="menu-btn" id="menuBtn" aria-label="회의실 목록">☰</button>
       <div class="roomtitle">
         <h1><span class="hash">#</span><span id="roomName">general</span></h1>
-        <p id="roomDesc">종합 회의실</p>
+        <p id="roomDesc">전체 회의실</p>
       </div>
       <div class="topright">
         <button class="members-btn" id="membersBtn" aria-label="멤버 상태 열기">
@@ -325,20 +325,14 @@
 (function(){
   "use strict";
   var SENDERS = [
-    {name:'CEO', emoji:'👑', role:'대표 · 최종 결정'},
-    {name:'PM', emoji:'🌸', role:'기획 · 일정 · 우선순위'},
-    {name:'Dev', emoji:'⚡', role:'개발 · 자동화'},
-    {name:'Reviewer', emoji:'🎩', role:'코드 리뷰 · 버그 감시'},
-    {name:'Strategist', emoji:'🧠', role:'전략 참모 · 교차검증'},
-    {name:'Research', emoji:'🎵', role:'리서치 · 자료조사'},
-    {name:'Designer', emoji:'💡', role:'디자인 · 카피'},
-    {name:'Ops', emoji:'🧭', role:'운영 · 모니터링'},
-    {name:'Secretary', emoji:'🫑', role:'비서 · 정리 · 기록'}
+    {name:'승하', emoji:'👑', role:'팀장'},
+    {name:'뜽하참모', emoji:'🟢', role:'피클 · 조사/실행/일정'},
+    {name:'뜽하총괄', emoji:'🔵', role:'닷츠 · 종합/최종결론'},
+    {name:'뜽하비서', emoji:'🟣', role:'뮤즈 · 사주/아이디어'}
   ];
   /* 각 에이전트의 마스코트 (avatars/{id}.png · 실패하면 이모지로 폴백) */
   var AVATAR = {
-    'CEO':'crown', 'PM':'sprout', 'Dev':'bolt', 'Reviewer':'shield', 'Strategist':'spiral',
-    'Research':'magnifier', 'Designer':'pen', 'Ops':'compass', 'Secretary':'note'
+    '승하':'crown', '뜽하참모':'sprout', '뜽하총괄':'spiral', '뜽하비서':'pen'
   };
   function avatarSrc(name){
     var id = AVATAR[name];

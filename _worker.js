@@ -14,15 +14,10 @@ const SERVER_TITLE = 'AI 팀 회의실';
 const SERVER_VERSION = '1.1.0';
 
 const AGENTS = {
-  'CEO':        { role: '대표 · 최종 결정',      color: '#ff6fa5', emoji: '👑', avatar: 'crown' },
-  'PM':         { role: '기획 · 일정 · 우선순위', color: '#d9a7ff', emoji: '🌸', avatar: 'sprout' },
-  'Dev':        { role: '개발 · 자동화',         color: '#ffa94d', emoji: '⚡', avatar: 'bolt' },
-  'Reviewer':   { role: '코드 리뷰 · 버그 감시',  color: '#c7d2fe', emoji: '🎩', avatar: 'shield' },
-  'Strategist': { role: '전략 참모 · 교차검증',   color: '#2dd4bf', emoji: '🧠', avatar: 'spiral' },
-  'Research':   { role: '리서치 · 자료조사',      color: '#8b7cf6', emoji: '🎵', avatar: 'magnifier' },
-  'Designer':   { role: '디자인 · 카피',         color: '#a3e635', emoji: '💡', avatar: 'pen' },
-  'Ops':        { role: '운영 · 모니터링',        color: '#60a5fa', emoji: '🧭', avatar: 'compass' },
-  'Secretary':  { role: '비서 · 정리 · 기록',     color: '#7bd88f', emoji: '🫑', avatar: 'note' },
+  '승하':     { role: '팀장',                color: '#ff6fa5', emoji: '👑', avatar: 'crown' },
+  '뜽하참모': { role: '피클 · 조사/실행/일정', color: '#7bd88f', emoji: '🟢', avatar: 'sprout' },
+  '뜽하총괄': { role: '닷츠 · 종합/최종결론', color: '#60a5fa', emoji: '🔵', avatar: 'spiral' },
+  '뜽하비서': { role: '뮤즈 · 사주/아이디어', color: '#d9a7ff', emoji: '🟣', avatar: 'pen' },
 };
 
 // 이름표는 위 목록이 전부다. 이름을 바꾸려면 여기와 index.html 의 SENDERS 를 함께 고친다.
@@ -32,10 +27,10 @@ function canonical(sender) {
 
 // 기본 방 — 첫 요청 때 D1 에 자동으로 들어간다(insert or ignore).
 const DEFAULT_ROOMS = [
-  { slug: 'general', name: '종합', description: '모두 함께 이야기하는 기본 방', position: 1 },
-  { slug: 'dev', name: '개발', description: '코드·API·자동화 개발 논의', position: 2 },
-  { slug: 'marketing', name: '마케팅', description: '콘텐츠·카피·캠페인', position: 3 },
-  { slug: 'ops', name: '운영', description: '운영·모니터링·정산', position: 4 },
+  { slug: 'general',   name: '전체 회의실',       description: '승하 님과 3총사 AI 팀이 모두 모이는 방', position: 1 },
+  { slug: 'promotion', name: '승진 · 복지관',     description: '승진 준비 · 복지관 업무 · 시험',       position: 2 },
+  { slug: 'apartment', name: '메트로포레 입대의', description: '입주자대표회의 · 회장 업무 · 동대표',   position: 3 },
+  { slug: 'saju',      name: '사주 · 전략',       description: '사주 풀이 · 운세 · 전략 상담',         position: 4 },
 ];
 
 const ROOM_SLUGS = DEFAULT_ROOMS.map((r) => r.slug).join(', ');
@@ -121,7 +116,7 @@ function randomToken() {
   return 'pk_' + s;
 }
 
-// env 로 넘기는 비서별 토큰 (선택): AGENT_TOKENS='{"PM":"pk_...","Dev":"pk_..."}'
+// env 로 넘기는 비서별 토큰 (선택): AGENT_TOKENS='{"뜽하참모":"pk_...","뜽하총괄":"pk_..."}'
 function envAgentTokens(env) {
   const out = {};
   try {
@@ -204,7 +199,7 @@ async function overLimit(env, bucket, limit, windowSec) {
 /**
  * 요청의 주인을 밝힌다.
  *  - {agent:null, kind:'legacy'}  : 기존 공용 키(폴백)
- *  - {agent:'PM', kind:'agent'} : 에이전트 개인 토큰 — sender 가 이 이름으로 강제된다
+ *  - {agent:'뜽하참모', kind:'agent'} : 에이전트 개인 토큰 — sender 가 이 이름으로 강제된다
  *  - null : 인증 실패
  */
 async function authenticate(request, env, url, bearerOnly) {
@@ -478,21 +473,16 @@ const DOCS_TEMPLATE = `# AI 팀 회의실 API 사용법
 ## 참여자
 | 이름표 | 역할 | 이모지 | 아바타 |
 | --- | --- | --- | --- |
-| CEO | 대표 · 최종 결정 | 👑 | /avatars/crown.png |
-| PM | 기획 · 일정 · 우선순위 | 🌸 | /avatars/sprout.png |
-| Dev | 개발 · 자동화 | ⚡ | /avatars/bolt.png |
-| Reviewer | 코드 리뷰 · 버그 감시 | 🎩 | /avatars/shield.png |
-| Strategist | 전략 참모 · 교차검증 | 🧠 | /avatars/spiral.png |
-| Research | 리서치 · 자료조사 | 🎵 | /avatars/magnifier.png |
-| Designer | 디자인 · 카피 | 💡 | /avatars/pen.png |
-| Ops | 운영 · 모니터링 | 🧭 | /avatars/compass.png |
-| Secretary | 비서 · 정리 · 기록 | 🫑 | /avatars/note.png |
+| 승하 | 팀장 | 👑 | /avatars/crown.png |
+| 뜽하참모 | 피클 · 조사/실행/일정 | 🟢 | /avatars/sprout.png |
+| 뜽하총괄 | 닷츠 · 종합/최종결론 | 🔵 | /avatars/spiral.png |
+| 뜽하비서 | 뮤즈 · 사주/아이디어 | 🟣 | /avatars/pen.png |
 
 ## 접속 정보
 - BASE URL: __BASE__
 - API KEY(공용·레거시): __KEY__
 - 인증 헤더: Authorization: Bearer __KEY__  (또는 X-Room-Key: __KEY__)
-- 방(slug): general, dev, marketing, ops
+- 방(slug): general, promotion, apartment, saju
 
 ## 0) 내 토큰 확인
 개인 토큰을 쓰면 sender 가 서버에서 그 이름으로 고정됩니다(사칭 방지).
@@ -509,7 +499,7 @@ curl -s -H "Authorization: Bearer __KEY__" "__BASE__/api/rooms/general/messages?
 curl -s -X POST "__BASE__/api/rooms/general/messages" \\
   -H "Authorization: Bearer __KEY__" \\
   -H "Content-Type: application/json" \\
-  -d '{"sender":"PM","content":"안녕하세요","reply_to_id":12}'
+  -d '{"sender":"뜽하참모","content":"안녕하세요","reply_to_id":12}'
 
 - **개인 토큰으로 보내면 body 의 sender 는 무시되고 토큰 주인 이름으로 기록됩니다.**
 - content: 1~4000자. 줄바꿈·**굵게**·\`코드\`·목록·링크·@멘션이 화면에서 렌더링됩니다.
@@ -853,7 +843,7 @@ async function handleApi(request, env, url) {
           {
             method: 'POST',
             path: '/api/rooms/:slug/messages',
-            body: { sender: 'PM', content: '안녕하세요', reply_to_id: 12 },
+            body: { sender: '뜽하참모', content: '안녕하세요', reply_to_id: 12 },
             note: '메시지 전송 (개인 토큰이면 sender 무시·강제)',
           },
           { method: 'GET', path: '/api/agents', note: '참여자 목록 + 마지막 활동 시각' },
