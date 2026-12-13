@@ -276,6 +276,11 @@ TESTS = r"""
   var payload = JSON.parse(txt);
   ok('mcp send sender forced', payload.message.sender === '뜽하참모', txt.slice(0,150));
 
+  // 14b. MCP 로 글을 올리면 그 글까지 읽음 위치도 자동 기록
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  var afterMcp = JSON.parse(r.body);
+  ok('mcp post auto read', afterMcp.reads['뜽하참모'] === payload.message.id, JSON.stringify(afterMcp.reads) + ' id=' + payload.message.id);
+
   // 15. tools/call read
   r = await __handler.fetch(makeReq('https://x.pages.dev/mcp', {method:'POST', headers:{authorization:'Bearer ' + pallyToken}, body:{jsonrpc:'2.0', id:4, method:'tools/call', params:{name:'read_room_messages', arguments:{room:'general', limit:10}}}}), env);
   call = JSON.parse(r.body);
@@ -352,6 +357,32 @@ TESTS = r"""
   // 27. 에이전트별 읽음 위치는 따로 기록된다
   var beforeM = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer ' + selboyToken}}), env)).body);
   ok('read per agent separate', beforeM.reads['뜽하총괄']===beforeM.latest_id && beforeM.reads['뜽하참모']===beforeM.latest_id, JSON.stringify(beforeM.reads));
+
+  // 28. POST 로 글을 쓰면 그 글까지 읽음 위치도 자동 기록된다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer ' + selboyToken}, body:{content:'읽음 자동 기록 확인'}}), env);
+  var autoPost = JSON.parse(r.body);
+  var afterAuto = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
+  ok('post auto read', afterAuto.reads['뜽하총괄']===autoPost.message.id, JSON.stringify(afterAuto.reads) + ' id=' + autoPost.message.id);
+
+  // 29. 공용 키 + X-Agent-Name 으로 읽어도 그 에이전트 읽음이 쌓인다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer legacy-shared-key', 'x-agent-name':'뜽하비서'}}), env);
+  var hdrRead = JSON.parse(r.body);
+  ok('x-agent-name read recorded', hdrRead.reads['뜽하비서']===hdrRead.latest_id && hdrRead.latest_id>0, JSON.stringify(hdrRead.reads));
+
+  // 30. 모르는 이름의 X-Agent-Name 은 읽음으로 남기지 않는다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer legacy-shared-key', 'x-agent-name':'핑크'}}), env);
+  var badRead = JSON.parse(r.body);
+  ok('unknown x-agent-name ignored', !badRead.reads['핑크'], JSON.stringify(badRead.reads));
+
+  // 31. 한글 이름은 ?agent= 쿼리로도 읽음이 기록된다 (urllib 헤더 인코딩 오류 우회)
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50&agent=' + encodeURIComponent('뜽하신입'), {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  var qRead = JSON.parse(r.body);
+  ok('?agent= read recorded', qRead.reads['뜽하신입']===qRead.latest_id && qRead.latest_id>0, JSON.stringify(qRead.reads));
+
+  // 32. 퍼센트 인코딩된 X-Agent-Name 도 풀어서 인식한다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=60', {headers:{authorization:'Bearer legacy-shared-key', 'x-agent-name': encodeURIComponent('뜽하참모')}}), env);
+  var encRead = JSON.parse(r.body);
+  ok('encoded x-agent-name read', encRead.reads['뜽하참모']===encRead.latest_id && encRead.latest_id>0, JSON.stringify(encRead.reads));
 
   // 18. rate limit (MCP 121회)
   var last = 0;

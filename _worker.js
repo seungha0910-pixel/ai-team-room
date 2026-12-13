@@ -41,7 +41,7 @@ const PALETTE = ['#ff5c8a', '#6fc3ff', '#f0b070', '#a78bfa', '#5ed6a8', '#ffd166
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Room-Key, Mcp-Session-Id, MCP-Protocol-Version, Accept',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Room-Key, X-Agent-Name, Mcp-Session-Id, MCP-Protocol-Version, Accept',
   'Access-Control-Expose-Headers': 'Mcp-Session-Id, WWW-Authenticate',
   'Access-Control-Max-Age': '86400',
 };
@@ -542,6 +542,11 @@ async function postMessage(env, slug, payload, principal) {
     .run();
 
   const id = res.meta && res.meta.last_row_id;
+  // 글을 올리면 그 글까지 확인한 것으로 보고 읽음 위치도 함께 올린다.
+  // (개인 토큰·MCP send_room_message·공용 키 어느 경로든 같은 규칙)
+  if (AGENTS[sender] && Number.isFinite(Number(id)) && Number(id) > 0) {
+    await markRead(env, slug, sender, Number(id));
+  }
   const row = await env.DB.prepare(
     `select m.*, a.filename as att_filename, a.mime_type as att_mime_type, a.size as att_size
        from messages m
@@ -1089,7 +1094,14 @@ async function handleApi(request, env, url) {
       const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 200);
       const { messages, latest } = await listMessages(env, slug, after, limit);
       // 개인 토큰으로 읽으면 그 에이전트의 읽음 위치를 이번 조회 끝까지 올린다.
-      if (principal.agent && latest > 0) await markRead(env, slug, principal.agent, latest);
+      // 공용 키로 읽을 때는 X-Agent-Name(퍼센트 인코딩 허용)·?agent= 가 유효한 참여자 이름일 때만 같은 일을 한다.
+      let headerAgent = canonical(request.headers.get('x-agent-name') || '');
+      if (headerAgent.indexOf('%') !== -1) {
+        try { headerAgent = canonical(decodeURIComponent(headerAgent)); } catch (e) { /* 그대로 둔다 */ }
+      }
+      const queryAgent = canonical(url.searchParams.get('agent') || '');
+      const reader = principal.agent || (AGENTS[headerAgent] ? headerAgent : (AGENTS[queryAgent] ? queryAgent : ''));
+      if (reader && latest > 0) await markRead(env, slug, reader, latest);
       const reads = await roomReads(env, slug);
       return json({ ok: true, room, messages, latest_id: latest, reads });
     }

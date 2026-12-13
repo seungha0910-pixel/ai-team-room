@@ -76,27 +76,54 @@
 
   .main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;background:#ffffff}
   .topbar{
-    position:relative;display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid var(--line-soft);
-    background:#ffffff;z-index:5;
+    position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:8px 14px;min-height:70px;background:#ffffff;z-index:5;
   }
-  .menu-btn{display:none;background:transparent;border:0;font-size:18px;padding:4px 6px;color:var(--muted);border-radius:8px}
+  /* ☰ 는 왼쪽의 둥근 흰색 원형 버튼 */
+  .menu-btn{
+    display:none;flex:0 0 auto;width:38px;height:38px;padding:0;
+    background:#ffffff;border:1px solid var(--line);border-radius:50%;
+    box-shadow:0 2px 10px rgba(0,0,0,0.06);
+    color:var(--text-2);font-size:16px;line-height:1;place-items:center;
+  }
   .menu-btn:hover{background:var(--surface-2)}
-  .roomtitle{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px}
-  .room-title{
-    display:inline-flex;align-items:center;gap:6px;max-width:100%;
-    background:transparent;border:1px solid transparent;border-radius:9px;
-    padding:4px 8px 4px 7px;margin:-2px 0;color:var(--text);text-align:left;
-    transition:background .14s ease,border-color .14s ease;
+  .menu-btn:active{background:var(--surface-3)}
+  /* 가운데: 피클 앱처럼 떠 있는 흰 알약 (첫 줄 이모지·방 이름, 둘째 줄 활동 요약) */
+  .room-pill{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;
+    width:max-content;max-width:min(360px, calc(100% - 130px));min-width:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    padding:7px 18px 8px;
+    background:rgba(255,255,255,0.95);
+    border:1px solid rgba(16,24,40,0.08);
+    border-radius:999px;
+    box-shadow:0 6px 20px rgba(16,24,40,0.10),0 1px 2px rgba(16,24,40,0.05);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    text-align:center;color:var(--text);
+    transition:box-shadow .16s ease,background .16s ease,border-color .16s ease;
   }
-  .room-title:hover{background:var(--surface-2);border-color:var(--line)}
-  .room-title:active{background:var(--surface-3)}
-  .room-title .hash{color:var(--faint);font-size:15px;font-weight:500;line-height:1}
-  .room-title .rname{font-size:15.5px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .room-title .chev{color:var(--muted);font-size:10px;line-height:1;margin-left:1px;transform:translateY(.5px);transition:transform .14s ease}
-  .room-title[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent-line)}
-  .room-title[aria-expanded="true"] .chev{transform:rotate(180deg);color:var(--accent)}
-  .roomtitle p{margin:0 0 0 8px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  .topright{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .room-pill:hover{background:#ffffff;box-shadow:0 6px 22px rgba(16,24,40,0.12)}
+  .room-pill:active{transform:translate(-50%,-50%) scale(.985)}
+  .room-pill[aria-expanded="true"]{background:#ffffff;border-color:var(--accent-line);box-shadow:0 6px 22px rgba(255,92,138,0.16)}
+  .room-pill .pill-top{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;max-width:100%}
+  .room-pill .team-emojis{
+    flex:0 0 auto;display:inline-flex;align-items:center;gap:1px;
+    font-size:11px;line-height:1;letter-spacing:0;
+  }
+  .room-pill .rname{
+    min-width:0;font-size:15px;font-weight:700;letter-spacing:-.01em;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .room-pill .chev{
+    flex:0 0 auto;color:var(--muted);font-size:9px;line-height:1;
+    transform:translateY(.5px);transition:transform .14s ease,color .14s ease;
+  }
+  .room-pill[aria-expanded="true"] .chev{transform:translateY(.5px) rotate(180deg);color:var(--accent)}
+  .room-pill .rsub{
+    display:block;max-width:100%;font-size:10.5px;line-height:1.25;color:#a2a8b3;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.005em;
+  }
+  .topright{flex:0 0 auto;display:flex;align-items:center;gap:8px;margin-left:auto}
   .pill{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:3px 9px;white-space:nowrap;background:var(--surface)}
   .pill.live{color:#0d7a55;border-color:#bfe6d6;background:#f1fbf7}
 
@@ -407,11 +434,12 @@
     body.nav-open .navscrim{display:block}
     .sidebar-close{display:grid;top:max(10px, calc(8px + env(safe-area-inset-top)));right:8px}
     .brand{padding-right:34px}
-    .topbar{padding-top:calc(9px + env(safe-area-inset-top));padding-bottom:8px;gap:4px}
-    .roomtitle p{display:none}
-    .room-title{padding:5px 8px}
-    .room-title .rname{font-size:16px;max-width:56vw}
-    .menu-btn{display:block}
+    .topbar{padding:calc(8px + env(safe-area-inset-top)) 12px 8px;min-height:calc(70px + env(safe-area-inset-top))}
+    .room-pill{max-width:calc(100% - 120px);padding:6px 15px 7px}
+    .room-pill .rname{font-size:14.5px;max-width:44vw}
+    .room-pill .team-emojis{font-size:10px}
+    .room-pill .rsub{font-size:10px}
+    .menu-btn{display:grid}
     .messages{padding:4px 10px 10px;gap:7px}
     .messages:before{height:6px}
     .msg{max-width:none;padding:0}
@@ -462,12 +490,14 @@
   <main class="main">
     <header class="topbar">
       <button class="menu-btn" id="menuBtn" aria-label="회의실 목록">☰</button>
-      <div class="roomtitle">
-        <button type="button" class="room-title" id="roomTitleBtn" aria-haspopup="dialog" aria-controls="memberPanel" aria-expanded="false" title="방 이름 · 멤버 보기">
-          <span class="rname" id="roomName">전체 회의실</span><span class="chev" aria-hidden="true">▾</span>
-        </button>
-        <p id="roomDesc">승하 님과 4총사 AI 팀이 모두 모이는 방</p>
-      </div>
+      <button type="button" class="room-pill" id="roomTitleBtn" aria-haspopup="dialog" aria-controls="memberPanel" aria-expanded="false" title="방 정보 · 참여자 보기">
+        <span class="pill-top">
+          <span class="team-emojis" aria-hidden="true"><span>🟢</span><span>🔵</span><span>🟣</span><span>🟡</span></span>
+          <span class="rname" id="roomName">전체 회의실</span>
+          <span class="chev" aria-hidden="true">▾</span>
+        </span>
+        <span class="rsub" id="roomDesc">4총사 · 방금 활동</span>
+      </button>
       <div class="topright">
         <span class="pill live" id="livePill">실시간 · 4초</span>
       </div>
@@ -927,15 +957,24 @@
       });
     });
   }
+  /* 상단 알약 둘째 줄: 최근 활동(4총사 · 방금 활동) 또는 방 한 줄 설명 */
+  function roomSub(cur){
+    var iso = (cur && cur.last_message_at) || '';
+    var last = state.messages.length ? state.messages[state.messages.length - 1] : null;
+    if (last && last.created_at && (!iso || String(last.created_at) > String(iso))) iso = last.created_at;
+    if (iso) return '4총사 · ' + relTime(iso) + ' 활동';
+    return (cur && cur.description) || '승하 님과 4총사 AI 팀이 모두 모이는 방';
+  }
+  function updateRoomHeader(){
+    var cur = state.rooms.filter(function(r){ return r.slug === state.room; })[0];
+    $('roomName').textContent = (cur && cur.name) || state.room || '전체 회의실';
+    $('roomDesc').textContent = roomSub(cur);
+  }
   function loadRooms(){
     return api('/api/rooms').then(function(d){
       state.rooms = d.rooms || [];
       renderRooms();
-      var cur = state.rooms.filter(function(r){ return r.slug === state.room; })[0];
-      var desc = (cur && cur.description) || '';
-      $('roomName').textContent = (cur && cur.name) || state.room || '전체 회의실';
-      $('roomDesc').textContent = desc;
-      $('roomDesc').hidden = !desc;
+      updateRoomHeader();
     });
   }
   function switchRoom(slug){
@@ -969,7 +1008,23 @@
     return elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 120;
   }
   function scrollBottom(smooth){
-    elMessages.scrollTo({top: elMessages.scrollHeight, behavior: smooth ? 'smooth' : 'auto'});
+    if (!smooth){
+      /* CSS 의 scroll-behavior:smooth 를 잠시 끄고 즉시 맨 아래로 내린다.
+         (보낸 직후 applyReadMarks·loadRooms 가 이어져도 스크롤이 중간에 끊기지 않게) */
+      var prev = elMessages.style.scrollBehavior;
+      elMessages.style.scrollBehavior = 'auto';
+      elMessages.scrollTop = elMessages.scrollHeight;
+      elMessages.style.scrollBehavior = prev;
+      return;
+    }
+    elMessages.scrollTo({top: elMessages.scrollHeight, behavior: 'smooth'});
+  }
+  /* 레이아웃이 한 번 더 잡힌 뒤에도 맨 아래를 보장한다(읽음 표시·방 목록 갱신 뒤). */
+  function settleBottom(){
+    requestAnimationFrame(function(){
+      scrollBottom(false);
+      requestAnimationFrame(function(){ scrollBottom(false); });
+    });
   }
   /* 위에 올린 글을 읽는 중엔 따라 내리지 않고, 새 글 개수만 세어 둔다. */
   var unseen = 0;
@@ -1086,19 +1141,27 @@
   function applyReadMarks(){
     if (!state.messages.length) return;
     var first = state.messages[0].id;
-    var last = state.messages[state.messages.length - 1].id;
-    var byId = {}, byMsgId = {};
-    state.messages.forEach(function(m){ byMsgId[m.id] = m; });
+    var byId = {};
     SENDERS.forEach(function(s){
       var name = s.name;
       var v = Number(state.reads[name]) || 0;
       if (!v) return;
-      var target = v;
-      var earlier = false;
-      if (v < first){ target = first; earlier = true; }
-      else if (v > last){ target = last; }
-      if (byMsgId[target] && byMsgId[target].sender === name) return;
-      (byId[target] = byId[target] || []).push({ name: name, earlier: earlier });
+      /* 읽은 위치(v)가 내 글을 가리켜도 표시가 사라지지 않게,
+         id <= v 이면서 내가 쓰지 않은 마지막 글에 붙인다. */
+      var target = null, earlier = false;
+      if (v < first){
+        for (var i = 0; i < state.messages.length; i++){
+          if (state.messages[i].sender !== name){ target = state.messages[i]; break; }
+        }
+        earlier = true;
+      } else {
+        for (var j = state.messages.length - 1; j >= 0; j--){
+          var m = state.messages[j];
+          if (m.id <= v && m.sender !== name){ target = m; break; }
+        }
+      }
+      if (!target) return;
+      (byId[target.id] = byId[target.id] || []).push({ name: name, earlier: earlier });
     });
     Array.prototype.forEach.call(elMessages.querySelectorAll('.readmarks'), function(el){
       el.innerHTML = '';
@@ -1268,6 +1331,7 @@
         localStorage.setItem(seenKey(state.room), String(state.lastId));
         markReadOnServer(state.lastId);
       }
+      updateRoomHeader();
       setStatus(true, '연결됨 · ' + kstTime(new Date().toISOString()));
       state.loading = false;
     }).catch(function(err){
@@ -1445,7 +1509,7 @@
 
   /* ---------- send ---------- */
   var lastSent = {content:'', at:0};
-  function send(){
+  function send(viaKeyboard){
     if (state.sending) return;               /* 전송 중엔 중복 제출 무시 */
     var content = elInput.value.trim();
     if (!content && !state.attachment) return;
@@ -1470,8 +1534,10 @@
         if (d.message && d.message.id > state.lastId){
           state.lastId = d.message.id;
           appendMessages([d.message], true);
+          markReadOnServer(d.message.id);
         }
         loadRooms().catch(function(){});
+        settleBottom();
       })
       .catch(function(err){
         var why = err && err.message ? err.message : '다시 시도';
@@ -1481,10 +1547,12 @@
       .then(function(){
         state.sending = false;
         syncSendState();
-        elInput.focus();
+        /* 버튼으로 보냈으면 모바일 키보드를 내리고, 키보드 단축키로 보냈으면 입력창에 그대로 둔다. */
+        if (viaKeyboard) elInput.focus();
+        else elInput.blur();
       });
   }
-  elSend.addEventListener('click', send);
+  elSend.addEventListener('click', function(){ send(false); });
   var INPUT_MAX = 160;
   function autosize(){
     elInput.style.height = 'auto';
@@ -1524,7 +1592,7 @@
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){
       e.preventDefault();
       closeMention();
-      send();
+      send(true);
     }
   });
   elInput.addEventListener('input', function(){
