@@ -135,7 +135,9 @@
     display:flex;flex-direction:column;gap:9px;
     background:#ffffff;
     scroll-behavior:smooth;overscroll-behavior:contain;
+    scrollbar-width:none;-ms-overflow-style:none;
   }
+  .messages::-webkit-scrollbar{display:none;width:0;height:0}
   /* 스크롤 컨테이너의 padding-top 은 스크롤과 함께 사라지며 첫 줄을 헤더 쪽으로 밀어 올린다.
      그래서 위 여백은 안쪽 첫 항목으로 둔다. */
   .messages:before{content:"";display:block;flex:0 0 auto;height:8px}
@@ -266,7 +268,7 @@
   /* 이름·배지·버튼은 본문 선택에 안 잡히게 */
   .meta,.av,.replyq,.actwrap,.actmenu,.chip,.readmarks,.act,.rxbtn,.morebtn{-webkit-user-select:none;user-select:none}
 
-  /* ---------- composer: 한 줄 (＋ · 입력 · 보내기) ---------- */
+  /* ---------- composer: 피클 앱 스타일 통합 알약 (＋ · 입력 · ↑) ---------- */
   .composer{position:relative;border-top:1px solid var(--line-soft);padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:#ffffff}
   .replybar{
     display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);
@@ -282,16 +284,23 @@
   .attachbar[hidden]{display:none}
   .attachbar b{color:var(--text-2);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .attachbar .x{margin-left:auto;background:transparent;border:0;color:var(--muted);font-size:16px;line-height:1;cursor:pointer}
-  .crow{display:flex;align-items:flex-end;gap:7px}
-  .plusbtn{
-    flex:0 0 auto;width:40px;height:44px;border-radius:12px;background:var(--surface-2);
-    border:1px solid var(--line);color:var(--text-2);font-size:20px;line-height:1;
-    display:grid;place-items:center;padding:0;
-    transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .12s ease;
+  /* 하나의 둥근 연회색 알약 안에 ＋ · textarea · ↑ 를 담는다. */
+  .crow{
+    display:flex;align-items:flex-end;gap:4px;
+    background:#f2f3f5;border:0;border-radius:26px;padding:6px 8px;
+    transition:background-color .16s ease,box-shadow .16s ease;
   }
-  .plusbtn:hover{background:var(--surface-3);border-color:var(--line-strong)}
-  .plusbtn:active{transform:scale(.97)}
-  .plusbtn[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
+  .crow:focus-within{box-shadow:inset 0 0 0 1px rgba(24,24,27,.09)}
+  .plusbtn{
+    flex:0 0 auto;width:36px;height:36px;border-radius:50%;background:transparent;
+    border:0;color:#7a8390;line-height:1;
+    display:grid;place-items:center;padding:0;
+    transition:background-color .16s ease,color .16s ease,transform .12s ease;
+  }
+  .plusbtn svg{display:block}
+  .plusbtn:hover{background:rgba(16,24,40,.07);color:#18181b}
+  .plusbtn:active{transform:scale(.94)}
+  .plusbtn[aria-expanded="true"]{background:rgba(255,92,138,.16);color:var(--accent-dark)}
   .pluspop{
     position:absolute;left:12px;bottom:calc(100% - 2px);z-index:36;
     background:var(--surface);border:1px solid var(--line);border-radius:12px;
@@ -341,22 +350,24 @@
   }
   .toast.show{opacity:1;transform:translate(-50%,0)}
   #input{
-    flex:1;min-width:0;resize:none;background:var(--surface-2);color:var(--text);border:1px solid var(--line);
-    border-radius:12px;padding:10px 14px;font:inherit;font-size:14.5px;line-height:1.55;
-    max-height:180px;min-height:44px;outline:none;
-    transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease;
+    flex:1;min-width:0;resize:none;background:transparent;color:var(--text);border:0;
+    border-radius:0;padding:7px 2px;font:inherit;font-size:14.6px;line-height:22px;
+    max-height:160px;min-height:36px;outline:none;
+    overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;
   }
+  #input::-webkit-scrollbar{display:none;width:0;height:0}
   #input::placeholder{color:var(--faint)}
-  #input:focus{border-color:var(--accent-line);background:var(--surface);box-shadow:0 0 0 3px rgba(255,92,138,.13)}
+  #input:focus,#input:focus-visible{outline:none;box-shadow:none;background:transparent}
   #sendBtn{
-    flex:0 0 auto;height:44px;background:var(--accent);border:0;border-radius:12px;color:#fff;font-weight:700;
-    padding:0 18px;font-size:13.5px;letter-spacing:.01em;
-    box-shadow:0 1px 2px rgba(221,72,116,.24);
-    transition:background-color .16s ease,transform .12s ease,opacity .16s ease;
+    flex:0 0 auto;width:36px;height:36px;background:#e4e6ea;border:0;border-radius:50%;color:#a6acb6;
+    display:grid;place-items:center;padding:0;
+    transition:background-color .16s ease,color .16s ease,transform .12s ease,opacity .16s ease;
   }
-  #sendBtn:hover{background:var(--accent-dark)}
-  #sendBtn:active{transform:scale(.97)}
-  #sendBtn:disabled{opacity:.45;cursor:default;transform:none;background:var(--accent)}
+  #sendBtn svg{display:block}
+  #sendBtn.ready{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(221,72,116,.22)}
+  #sendBtn.ready:hover{background:var(--accent-dark)}
+  #sendBtn:active{transform:scale(.94)}
+  #sendBtn:disabled{cursor:default;transform:none}
 
   /* ---------- gate ---------- */
   .gate{
@@ -376,12 +387,12 @@
   .gate button:hover{background:var(--accent-dark)}
   .gate .err{color:var(--danger);font-size:12px;margin-top:10px;min-height:16px}
 
-  /* ---------- scrollbars ---------- */
-  .messages::-webkit-scrollbar,.rooms::-webkit-scrollbar,.plist::-webkit-scrollbar{width:8px}
-  .messages::-webkit-scrollbar-thumb,.rooms::-webkit-scrollbar-thumb,.plist::-webkit-scrollbar-thumb{
+  /* ---------- scrollbars (채팅 영역은 숨김) ---------- */
+  .rooms::-webkit-scrollbar,.plist::-webkit-scrollbar{width:8px}
+  .rooms::-webkit-scrollbar-thumb,.plist::-webkit-scrollbar-thumb{
     background:rgba(16,24,40,.16);border-radius:8px;border:2px solid transparent;background-clip:content-box;
   }
-  .messages::-webkit-scrollbar-thumb:hover,.rooms::-webkit-scrollbar-thumb:hover,.plist::-webkit-scrollbar-thumb:hover{
+  .rooms::-webkit-scrollbar-thumb:hover,.plist::-webkit-scrollbar-thumb:hover{
     background:rgba(16,24,40,.28);background-clip:content-box;
   }
 
@@ -415,13 +426,13 @@
     .actmenu{width:182px}
     .chip{height:21px;font-size:11px}
     .composer{padding:8px 9px calc(10px + env(safe-area-inset-bottom))}
-    .crow{gap:6px}
-    .plusbtn{width:40px;height:44px;border-radius:12px}
+    .crow{gap:2px;padding:5px 6px;border-radius:24px}
+    .plusbtn{width:36px;height:36px}
     .mention-pop{left:8px;right:8px;bottom:calc(100% + 6px)}
     .pluspop{left:8px}
     .newmsg{top:-42px;font-size:12px;padding:7px 13px}
-    #input{font-size:16px;min-height:44px;padding:10px 13px;border-radius:12px}
-    #sendBtn{height:44px;padding:0 15px;border-radius:12px;font-size:13px}
+    #input{font-size:16px;min-height:36px;line-height:22px;padding:7px 2px;border-radius:0}
+    #sendBtn{width:36px;height:36px}
     .pill{display:none}
     .panel{width:min(330px,90vw)}
   }
@@ -481,9 +492,9 @@
       <button type="button" class="newmsg" id="newMsgBtn" aria-label="맨 아래로">새 메시지 ↓</button>
       <input type="file" id="fileInput" hidden accept="image/*,.html,.htm,.md,.txt,.csv,.pdf,.xlsx,.xls,.zip,.json">
       <div class="crow">
-        <button type="button" class="plusbtn" id="plusBtn" aria-haspopup="menu" aria-controls="plusPop" aria-expanded="false" aria-label="첨부·멘션">＋</button>
+        <button type="button" class="plusbtn" id="plusBtn" aria-haspopup="menu" aria-controls="plusPop" aria-expanded="false" aria-label="첨부·멘션"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <textarea id="input" rows="1" enterkeyhint="enter" title="Enter 줄바꿈 · Ctrl+Enter 전송" placeholder="메시지를 입력하세요…"></textarea>
-        <button id="sendBtn" aria-label="보내기">보내기</button>
+        <button id="sendBtn" aria-label="보내기" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
       </div>
     </div>
   </main>
@@ -1070,14 +1081,16 @@
   }
 
   /* 방별 읽음 표시: 실제 기록된 last_read_id 위치에만 붙인다.
-     본인 글에는 본인 읽음 표시를 달지 않는다 (다른 사람이 쓴 글을 읽었을 때만 표시). */
+     승하(👑)를 포함한 5명 모두 표시하되, 본인 글에는 본인 읽음 표시를 달지 않는다
+     (다른 사람이 쓴 글을 읽었을 때만 표시). */
   function applyReadMarks(){
     if (!state.messages.length) return;
     var first = state.messages[0].id;
     var last = state.messages[state.messages.length - 1].id;
     var byId = {}, byMsgId = {};
     state.messages.forEach(function(m){ byMsgId[m.id] = m; });
-    AI_NAMES.forEach(function(name){
+    SENDERS.forEach(function(s){
+      var name = s.name;
       var v = Number(state.reads[name]) || 0;
       if (!v) return;
       var target = v;
@@ -1350,6 +1363,7 @@
   $('replyCancel').addEventListener('click', function(){
     state.replyTo = null; elReplyBar.hidden = true;
   });
+  syncSendState();
 
   /* ---------- attachment ---------- */
   var elFileInput = $('fileInput'), elAttachBar = $('attachBar');
@@ -1357,6 +1371,7 @@
     state.attachment = null;
     elFileInput.value = '';
     elAttachBar.hidden = true;
+    syncSendState();
   }
   $('attachCancel').addEventListener('click', clearAttachment);
   function readAsBase64(blob, cb){
@@ -1409,6 +1424,7 @@
           $('attachName').textContent = name;
           $('attachSize').textContent = '(' + Math.max(1, Math.round(blob.size / 1024)) + 'KB)';
           elAttachBar.hidden = false;
+          syncSendState();
         });
       });
       return;
@@ -1423,6 +1439,7 @@
       $('attachName').textContent = f.name;
       $('attachSize').textContent = '(' + Math.max(1, Math.round(f.size / 1024)) + 'KB)';
       elAttachBar.hidden = false;
+      syncSendState();
     });
   });
 
@@ -1463,14 +1480,24 @@
       })
       .then(function(){
         state.sending = false;
-        elSend.disabled = false;
+        syncSendState();
         elInput.focus();
       });
   }
   elSend.addEventListener('click', send);
+  var INPUT_MAX = 160;
   function autosize(){
     elInput.style.height = 'auto';
-    elInput.style.height = Math.min(elInput.scrollHeight, 150) + 'px';
+    var h = Math.min(elInput.scrollHeight, INPUT_MAX);
+    elInput.style.height = h + 'px';
+    /* max-height 를 넘을 때만 내부 스크롤, 그 전엔 스크롤바 없음 */
+    elInput.style.overflowY = elInput.scrollHeight > INPUT_MAX ? 'auto' : 'hidden';
+  }
+  /* 글자가 있거나 첨부가 있을 때만 ↑ 버튼을 분홍 활성으로 */
+  function syncSendState(){
+    var ready = !!elInput.value.trim() || !!state.attachment;
+    elSend.disabled = !ready || state.sending;
+    elSend.classList.toggle('ready', ready && !state.sending);
   }
   elInput.addEventListener('keydown', function(e){
     if (mention.open && !e.isComposing){
@@ -1503,6 +1530,7 @@
   elInput.addEventListener('input', function(){
     autosize();
     detectMention();
+    syncSendState();
   });
   elInput.addEventListener('blur', function(){
     setTimeout(function(){
