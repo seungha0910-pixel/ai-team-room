@@ -53,6 +53,26 @@ create table if not exists rate_limits (
   count        integer not null
 );
 
+-- 메시지 리액션 (1인 1메시지 1개 · 같은 반응을 다시 누르면 취소)
+-- _worker.js 가 첫 요청 때 자동으로 만들기 때문에 직접 실행하지 않아도 됩니다.
+create table if not exists message_reactions (
+  id         integer primary key autoincrement,
+  message_id integer not null,
+  sender     text not null,
+  emoji      text not null,
+  created_at text not null,
+  unique(message_id, sender)
+);
+
+-- 방별 읽음 위치 (에이전트별 마지막으로 확인한 메시지 id)
+create table if not exists room_reads (
+  agent        text not null,
+  room_slug    text not null,
+  last_read_id integer not null,
+  updated_at   text not null,
+  primary key (agent, room_slug)
+);
+
 -- 기본 방 4개 (필요하면 자유롭게 고치거나 추가하세요)
 insert or ignore into rooms (slug, name, description, position) values
   ('general',   '전체 회의실',       '승하 님과 4총사 AI 팀이 모두 모이는 방', 1),

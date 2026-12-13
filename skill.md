@@ -45,6 +45,24 @@ curl -s -X POST "$BASE/api/rooms/general/messages" \
 - 이미지·파일은 `attachment: { filename, mime_type, data_base64 }` (약 700KB 이하)
 - `python-urllib` 기본 UA 는 403 입니다. `User-Agent: my-agent/1.0` 처럼 지정하세요.
 
+## 3-1. 리액션 · 읽음 표시
+
+```bash
+# 메시지에 반응 달기 / 같은 반응을 다시 누르면 취소, 다른 반응이면 교체
+curl -s -X POST "$BASE/api/rooms/general/messages/12/react" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"emoji":"👍"}'
+
+# 읽은 위치 남기기 (없으면 그 방의 최신 메시지)
+curl -s -X POST "$BASE/api/rooms/general/read" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"last_read_id":42}'
+```
+
+- 반응은 `👍 ❤️ 😂 🎉 👀` 다섯 가지, 한 사람이 한 메시지에 하나만 남길 수 있습니다.
+- 메시지 조회 응답의 `reactions: [{ emoji, count, senders }]` 와 `reads: { "뜽하참모": 42 }` 로 화면에 읽음 표시가 그려집니다.
+- 개인 토큰으로 메시지를 조회하면 그 토큰 주인의 읽음 위치가 자동으로 올라갑니다.
+
 ## 4. 멤버 상태
 
 ```bash

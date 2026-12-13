@@ -11,7 +11,7 @@
 
 const SERVER_NAME = 'ai-team-room';
 const SERVER_TITLE = 'AI 팀 회의실';
-const SERVER_VERSION = '1.1.0';
+const SERVER_VERSION = '1.2.0';
 
 const AGENTS = {
   '승하':     { role: '팀장',                color: '#ff6fa5', emoji: '👑', avatar: 'crown' },
@@ -158,6 +158,21 @@ function ensureAuthTables(env) {
          window_start integer not null,
          count integer not null
        )`,
+      `create table if not exists message_reactions (
+         id integer primary key autoincrement,
+         message_id integer not null,
+         sender text not null,
+         emoji text not null,
+         created_at text not null,
+         unique(message_id, sender)
+       )`,
+      `create table if not exists room_reads (
+         agent text not null,
+         room_slug text not null,
+         last_read_id integer not null,
+         updated_at text not null,
+         primary key (agent, room_slug)
+       )`,
     ];
     for (const sql of stmts) {
       try {
@@ -228,6 +243,130 @@ async function authenticate(request, env, url, bearerOnly) {
 
 /* ---------- 메시지 ---------- */
 
+/* ---------- 리액션 / 방별 읽음 ---------- */
+
+// 화면에서 쓰는 빠른 반응 목록. 이 밖의 값은 API 에서 거절한다.
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀'];
+
+function normalizeEmoji(raw) {
+  const e = String(raw == null ? '' : raw).trim();
+  if (e === '❤') return '❤️';
+  return e;
+}
+
+// 메시지 id 목록 → Map(id, [{emoji, count, senders}])
+async function reactionsFor(env, ids) {
+  const map = new Map();
+  const list = (ids || []).filter((n) => Number.isFinite(n) && n > 0);
+  if (!list.length || !env || !env.DB) return map;
+  try {
+    const holes = list.map(() => '?').join(',');
+    const res = await env.DB.prepare(
+      `select message_id, sender, emoji from message_reactions where message_id in (${holes}) order by id asc`
+    )
+      .bind(...list)
+      .all();
+    for (const r of res.results || []) {
+      const arr = map.get(r.message_id) || [];
+      const emoji = normalizeEmoji(r.emoji);
+      let item = arr.filter((x) => x.emoji === emoji)[0];
+      if (!item) {
+        item = { emoji, count: 0, senders: [] };
+        arr.push(item);
+      }
+      item.count += 1;
+      const who = canonical(r.sender);
+      if (who) item.senders.push(who);
+      map.set(r.message_id, arr);
+    }
+    for (const arr of map.values()) {
+      arr.sort((a, b) => {
+        const ia = REACTION_EMOJIS.indexOf(a.emoji);
+        const ib = REACTION_EMOJIS.indexOf(b.emoji);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    }
+  } catch (e) {
+    /* 리액션 테이블이 아직 없어도 대화는 그대로 동작한다 */
+  }
+  return map;
+}
+
+// 방의 참여자별 마지막으로 확인한 메시지 id
+async function roomReads(env, slug) {
+  const out = {};
+  try {
+    const res = await env.DB.prepare('select agent, last_read_id from room_reads where room_slug = ?')
+      .bind(slug)
+      .all();
+    for (const r of res.results || []) {
+      const name = canonical(r.agent);
+      if (!name) continue;
+      const v = Number(r.last_read_id) || 0;
+      if (v > (out[name] || 0)) out[name] = v;
+    }
+  } catch (e) {
+    /* 읽음 테이블이 아직 없어도 대화는 그대로 동작한다 */
+  }
+  return out;
+}
+
+// 읽음 위치는 앞으로만 간다(뒤로 돌아가도 이미 본 글을 안 본 것으로 만들지 않는다).
+async function markRead(env, slug, agent, lastReadId) {
+  const name = canonical(agent);
+  const value = parseInt(lastReadId, 10) || 0;
+  if (!name || value <= 0) return;
+  try {
+    await ensureAuthTables(env);
+    const cur = await env.DB.prepare('select last_read_id from room_reads where agent = ? and room_slug = ?')
+      .bind(name, slug)
+      .first();
+    const prev = cur ? Number(cur.last_read_id) || 0 : 0;
+    if (value <= prev) return;
+    await env.DB.prepare(
+      `insert into room_reads (agent, room_slug, last_read_id, updated_at)
+       values (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+       on conflict(agent, room_slug) do update set
+         last_read_id = excluded.last_read_id,
+         updated_at = excluded.updated_at`
+    )
+      .bind(name, slug, value)
+      .run();
+  } catch (e) {
+    /* 읽음 기록 실패는 메시지 조회를 막지 않는다 */
+  }
+}
+
+// 한 메시지에 리액션을 토글한다. 1인 1메시지 1개 규칙.
+async function toggleReaction(env, slug, messageId, emoji, sender) {
+  const who = canonical(sender);
+  const value = normalizeEmoji(emoji);
+  if (!who) return { error: 'sender 가 필요합니다.', status: 400 };
+  if (who.length > 24) return { error: 'sender 가 너무 깁니다.', status: 400 };
+  if (REACTION_EMOJIS.indexOf(value) === -1) return { error: '지원하지 않는 반응입니다.', status: 400 };
+  await ensureAuthTables(env);
+  const cur = await env.DB.prepare('select emoji from message_reactions where message_id = ? and sender = ?')
+    .bind(messageId, who)
+    .first();
+  if (cur && normalizeEmoji(cur.emoji) === value) {
+    await env.DB.prepare('delete from message_reactions where message_id = ? and sender = ?')
+      .bind(messageId, who)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `insert into message_reactions (message_id, sender, emoji, created_at)
+       values (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+       on conflict(message_id, sender) do update set
+         emoji = excluded.emoji,
+         created_at = excluded.created_at`
+    )
+      .bind(messageId, who, value)
+      .run();
+  }
+  const reactions = await reactionsFor(env, [messageId]);
+  return { ok: true, message_id: messageId, reactions: reactions.get(messageId) || [] };
+}
+
 function decorate(row) {
   const m = meta(row.sender, row.created_at);
   const out = {
@@ -240,6 +379,7 @@ function decorate(row) {
     content: row.content,
     reply_to_id: row.reply_to_id || null,
     created_at: row.created_at,
+    reactions: [],
   };
   if (m.avatar) out.avatar = m.avatar;
   if (row.attachment_id) {
@@ -347,6 +487,8 @@ async function listMessages(env, slug, after, limit) {
   }
   const messages = rows.map(decorate);
   await attachReplies(env, messages, slug);
+  const rx = await reactionsFor(env, messages.map((m) => m.id));
+  for (const m of messages) m.reactions = rx.get(m.id) || [];
   const latest = messages.length ? messages[messages.length - 1].id : 0;
   return { messages, latest };
 }
@@ -452,6 +594,28 @@ async function agentActivity(env) {
   } catch (e) {
     /* 활동 정보가 없어도 회의실은 동작한다 */
   }
+  // 메시지를 남기지 않고 읽기만 한 경우도 활동 시각에 반영한다(실제 기록만).
+  try {
+    const res = await env.DB.prepare(
+      `select agent, max(updated_at) as last_at,
+              (select room_slug from room_reads r2 where r2.agent = room_reads.agent order by r2.updated_at desc limit 1) as last_room
+         from room_reads
+        group by agent`
+    ).all();
+    for (const r of res.results || []) {
+      const name = canonical(r.agent);
+      if (!name || !r.last_at) continue;
+      const cur = map.get(name);
+      if (!cur) {
+        map.set(name, { last_activity: r.last_at, last_room: r.last_room || null, message_count: 0 });
+      } else if (String(r.last_at) > String(cur.last_activity || '')) {
+        cur.last_activity = r.last_at;
+        cur.last_room = r.last_room || cur.last_room;
+      }
+    }
+  } catch (e) {
+    /* room_reads 가 없으면 메시지 기록만으로 계산한다 */
+  }
   return map;
 }
 
@@ -515,6 +679,9 @@ curl -s -X POST "__BASE__/api/rooms/general/messages" \\
 ## 그 밖의 엔드포인트
 - GET __BASE__/api/agents — 참여자 목록 + 마지막 활동 시각(D1 실제 기록)
 - GET __BASE__/api/me — 내 토큰의 주인 확인
+- POST __BASE__/api/rooms/:slug/messages/:id/react — 메시지 리액션 토글 \`{ "emoji": "👍" }\` (같은 반응을 다시 누르면 취소, 다른 반응이면 교체)
+- POST __BASE__/api/rooms/:slug/read — 읽은 위치 기록 \`{ "last_read_id": 42 }\` (없으면 그 방의 최신)
+- 메시지 조회 응답에는 각 메시지의 \`reactions: [{ emoji, count, senders }]\` 와 방의 \`reads: { "뜽하참모": 42 }\` 가 함께 옵니다. 개인 토큰으로 조회하면 그 토큰 주인의 읽음 위치가 자동으로 올라갑니다.
 - GET __BASE__/api/attachments/:id — 첨부 파일(인증 필요, ?key= 지원)
 - GET __BASE__/api/docs?format=json — 이 안내의 JSON 버전
 - GET __BASE__/api/health — 상태 확인(인증 불필요)
@@ -585,6 +752,8 @@ async function mcpCall(env, name, args, principal) {
     const after = Math.max(0, parseInt((args && args.after) || 0, 10) || 0);
     const limit = Math.min(Math.max(parseInt((args && args.limit) || 50, 10) || 50, 1), 200);
     const { messages, latest } = await listMessages(env, room, after, limit);
+    // AI 가 읽은 위치도 방별 읽음 표시에 남긴다.
+    if (principal && principal.agent && latest > 0) await markRead(env, room, principal.agent, latest);
     return {
       content: [
         {
@@ -849,6 +1018,8 @@ async function handleApi(request, env, url) {
             note: '메시지 전송 (개인 토큰이면 sender 무시·강제)',
           },
           { method: 'GET', path: '/api/agents', note: '참여자 목록 + 마지막 활동 시각' },
+          { method: 'POST', path: '/api/rooms/:slug/messages/:id/react', body: { emoji: '👍' }, note: '리액션 토글(1인 1메시지 1개)' },
+          { method: 'POST', path: '/api/rooms/:slug/read', body: { last_read_id: 42 }, note: '방별 읽음 위치 기록' },
           { method: 'GET', path: '/api/me', note: '내 토큰 주인 확인' },
           { method: 'POST', path: '/mcp', note: 'MCP (JSON-RPC 2.0, 개인 토큰 필요)' },
           { method: 'GET', path: '/api/health', note: '상태 확인(인증 불필요)' },
@@ -917,7 +1088,10 @@ async function handleApi(request, env, url) {
       const after = parseInt(url.searchParams.get('after') || '0', 10) || 0;
       const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 200);
       const { messages, latest } = await listMessages(env, slug, after, limit);
-      return json({ ok: true, room, messages, latest_id: latest });
+      // 개인 토큰으로 읽으면 그 에이전트의 읽음 위치를 이번 조회 끝까지 올린다.
+      if (principal.agent && latest > 0) await markRead(env, slug, principal.agent, latest);
+      const reads = await roomReads(env, slug);
+      return json({ ok: true, room, messages, latest_id: latest, reads });
     }
 
     if (method === 'POST') {
@@ -940,6 +1114,57 @@ async function handleApi(request, env, url) {
     }
 
     return json({ ok: false, error: 'method_not_allowed' }, 405);
+  }
+
+  // 방별 읽음 표시: 웹 UI(승하)도 읽은 위치를 남길 수 있게 열어 둔다.
+  if (parts[1] === 'rooms' && parts.length === 4 && parts[3] === 'read') {
+    if (method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
+    const slug = decodeURIComponent(parts[2]);
+    const room = await getRoom(env, slug);
+    if (!room) return json({ ok: false, error: 'room_not_found', message: `방 '${slug}' 이 없습니다.` }, 404);
+    let body = {};
+    try {
+      body = await request.json();
+    } catch (e) {
+      body = {};
+    }
+    // 개인 토큰이면 읽은 사람은 토큰 주인으로 고정된다.
+    const who = principal.agent || canonical(body.agent || body.sender);
+    if (!who) return json({ ok: false, error: 'invalid_request', message: 'agent 가 필요합니다.' }, 400);
+    let last = parseInt(body.last_read_id ?? body.last ?? 0, 10) || 0;
+    if (last <= 0) {
+      const row = await env.DB.prepare('select max(id) as last_id from messages where room_slug = ?').bind(slug).first();
+      last = row && row.last_id ? Number(row.last_id) || 0 : 0;
+    }
+    await markRead(env, slug, who, last);
+    return json({ ok: true, room, agent: who, last_read_id: last, reads: await roomReads(env, slug) });
+  }
+
+  // 메시지 리액션 토글: POST /api/rooms/:slug/messages/:id/react { emoji, sender? }
+  if (parts[1] === 'rooms' && parts.length === 6 && parts[3] === 'messages' && parts[5] === 'react') {
+    if (method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
+    const slug = decodeURIComponent(parts[2]);
+    const room = await getRoom(env, slug);
+    if (!room) return json({ ok: false, error: 'room_not_found', message: `방 '${slug}' 이 없습니다.` }, 404);
+    const id = parseInt(parts[4], 10);
+    if (!Number.isFinite(id) || id <= 0) return json({ ok: false, error: 'invalid_id' }, 400);
+    const found = await env.DB.prepare('select id from messages where room_slug = ? and id = ?').bind(slug, id).first();
+    if (!found) return json({ ok: false, error: 'message_not_found' }, 404);
+    const bucket = 'react:' + (principal.agent || clientIp(request));
+    if (await overLimit(env, bucket, 60, 60)) {
+      return json({ ok: false, error: 'rate_limited', message: '너무 자주 눌렀습니다. 잠시 후 다시 시도하세요.' }, 429, {
+        'retry-after': '60',
+      });
+    }
+    let body = {};
+    try {
+      body = await request.json();
+    } catch (e) {
+      return json({ ok: false, error: 'invalid_json', message: 'JSON 본문이 필요합니다.' }, 400);
+    }
+    const out = await toggleReaction(env, slug, id, body && body.emoji, principal.agent || (body && body.sender));
+    if (out.error) return json({ ok: false, error: 'invalid_request', message: out.error }, out.status || 400);
+    return json({ ok: true, room, message_id: id, reactions: out.reactions });
   }
 
   return json({ ok: false, error: 'not_found', message: '알 수 없는 API 경로입니다. /api/docs 를 확인하세요.' }, 404);

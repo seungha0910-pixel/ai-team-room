@@ -60,7 +60,8 @@ function makeEnv(){
     messages: [], nextId: 1, tokens: [], nextTokenId: 1, limits: {}, rooms: [
       {slug:'general', name:'종합 회의실', description:'모두 함께', position:1},
       {slug:'insurance', name:'보험·마케팅', description:'보험', position:2}
-    ]
+    ],
+    reactions: [], nextReactionId: 1, reads: {}
   };
   function norm(sql){ return String(sql).replace(/\s+/g, ' ').trim(); }
   function stmt(sql){
@@ -78,6 +79,16 @@ function makeEnv(){
           return Promise.resolve(db.limits[params[0]] || null);
         if (s.indexOf('select id from messages where room_slug = ? and id = ?') === 0)
           return Promise.resolve(db.messages.filter(function(m){return m.room_slug===params[0] && m.id===params[1];})[0] || null);
+        if (s.indexOf('select max(id) as last_id from messages where room_slug = ?') === 0) {
+          var roomMsgs = db.messages.filter(function(m){return m.room_slug===params[0];});
+          return Promise.resolve({last_id: roomMsgs.length ? roomMsgs[roomMsgs.length-1].id : null});
+        }
+        if (s.indexOf('select last_read_id from room_reads where agent = ? and room_slug = ?') === 0)
+          return Promise.resolve(db.reads[params[0] + '\u0000' + params[1]] || null);
+        if (s.indexOf('select emoji from message_reactions where message_id = ? and sender = ?') === 0) {
+          var hit = db.reactions.filter(function(r){return r.message_id===params[0] && r.sender===params[1];})[0];
+          return Promise.resolve(hit ? {emoji: hit.emoji} : null);
+        }
         if (s.indexOf('select m.*, a.filename') === 0)
           return Promise.resolve(db.messages.filter(function(m){return m.id===params[0];})[0] || null);
         return Promise.resolve(null);
@@ -102,6 +113,27 @@ function makeEnv(){
           return Promise.resolve({results: db.messages.filter(function(m){return m.room_slug===params[0] && params.slice(1).indexOf(m.id)!==-1;})});
         if (s.indexOf('select id, agent, label, created_at') === 0)
           return Promise.resolve({results: db.tokens});
+        if (s.indexOf('select message_id, sender, emoji from message_reactions') === 0) {
+          var ids = params.map(Number);
+          return Promise.resolve({results: db.reactions.filter(function(r){return ids.indexOf(r.message_id)!==-1;})});
+        }
+        if (s.indexOf('select agent, last_read_id from room_reads where room_slug = ?') === 0) {
+          var out = [];
+          Object.keys(db.reads).forEach(function(k){
+            var parts = k.split('\u0000');
+            if (parts[1] === params[0]) out.push({agent: parts[0], last_read_id: db.reads[k].last_read_id});
+          });
+          return Promise.resolve({results: out});
+        }
+        if (s.indexOf('select agent, max(updated_at)') === 0) {
+          var agg = {};
+          Object.keys(db.reads).forEach(function(k){
+            var parts = k.split('\u0000'), row = db.reads[k];
+            var cur = agg[parts[0]] || (agg[parts[0]] = {agent: parts[0], last_at: row.updated_at, last_room: parts[1]});
+            if (row.updated_at > cur.last_at){ cur.last_at = row.updated_at; cur.last_room = parts[1]; }
+          });
+          return Promise.resolve({results: Object.keys(agg).map(function(k){return agg[k];})});
+        }
         return Promise.resolve({results: []});
       },
       run: function(){
@@ -127,6 +159,22 @@ function makeEnv(){
         if (s.indexOf('update agent_tokens set last_used_at') === 0) return Promise.resolve({meta:{}});
         if (s.indexOf('update agent_tokens set revoked') === 0) return Promise.resolve({meta:{}});
         if (s.indexOf('delete from rate_limits') === 0) return Promise.resolve({meta:{}});
+        if (s.indexOf('delete from message_reactions where message_id = ? and sender = ?') === 0) {
+          db.reactions = db.reactions.filter(function(r){return !(r.message_id===params[0] && r.sender===params[1]);});
+          return Promise.resolve({meta:{}});
+        }
+        if (s.indexOf('insert into message_reactions') === 0) {
+          var mid = params[0], who = params[1], emo = params[2];
+          var found = db.reactions.filter(function(r){return r.message_id===mid && r.sender===who;})[0];
+          if (found) { found.emoji = emo; found.created_at = new Date().toISOString(); }
+          else db.reactions.push({id: db.nextReactionId++, message_id: mid, sender: who, emoji: emo, created_at: new Date().toISOString()});
+          return Promise.resolve({meta:{}});
+        }
+        if (s.indexOf('insert into room_reads') === 0) {
+          var key = params[0] + '\u0000' + params[1];
+          db.reads[key] = {agent: params[0], room_slug: params[1], last_read_id: params[2], updated_at: new Date().toISOString()};
+          return Promise.resolve({meta:{}});
+        }
         return Promise.resolve({meta:{}});
       }
     };
@@ -242,6 +290,68 @@ TESTS = r"""
   // 17. GET /mcp → 405
   r = await __handler.fetch(makeReq('https://x.pages.dev/mcp', {method:'GET', headers:{authorization:'Bearer ' + pallyToken}}), env);
   ok('mcp GET 405', r.status === 405, r.status);
+
+  // 18. 리액션 달기 (공용 키 · sender 그대로)
+  function reactReq(mid, body, token){
+    return __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages/' + mid + '/react', {
+      method:'POST', headers:{authorization:'Bearer ' + (token || 'legacy-shared-key')}, body: body
+    }), env);
+  }
+  r = await reactReq(1, {emoji:'👍', sender:'승하'});
+  var rx = JSON.parse(r.body);
+  ok('reaction add', r.status===200 && rx.reactions.length===1 && rx.reactions[0].emoji==='👍' && rx.reactions[0].count===1 && rx.reactions[0].senders[0]==='승하', r.body.slice(0,220));
+
+  // 19. 같은 반응을 다시 누르면 취소
+  r = await reactReq(1, {emoji:'👍', sender:'승하'});
+  rx = JSON.parse(r.body);
+  ok('reaction toggle off', r.status===200 && rx.reactions.length===0, r.body.slice(0,200));
+
+  // 20. 다른 반응으로 교체 (1인 1메시지 1개)
+  await reactReq(1, {emoji:'👍', sender:'승하'});
+  r = await reactReq(1, {emoji:'❤️', sender:'승하'});
+  rx = JSON.parse(r.body);
+  ok('reaction replace one-per-person', rx.reactions.length===1 && rx.reactions[0].emoji==='❤️' && rx.reactions[0].count===1, r.body.slice(0,200));
+
+  // 21. 두 사람이 같은 반응 → count 2, senders 둘
+  r = await reactReq(1, {emoji:'❤️', sender:'뜽하참모'});
+  rx = JSON.parse(r.body);
+  var both = rx.reactions.filter(function(x){return x.emoji==='❤️';})[0];
+  ok('reaction count 2', both && both.count===2 && both.senders.indexOf('승하')!==-1 && both.senders.indexOf('뜽하참모')!==-1, r.body.slice(0,220));
+
+  // 22. 개인 토큰이면 sender 는 토큰 주인으로 강제
+  r = await reactReq(1, {emoji:'🎉', sender:'승하'}, pallyToken);
+  rx = JSON.parse(r.body);
+  var forced = rx.reactions.filter(function(x){return x.emoji==='🎉';})[0];
+  ok('reaction sender enforced', forced && forced.senders.length===1 && forced.senders[0]==='뜽하참모', r.body.slice(0,220));
+
+  // 23. 지원하지 않는 반응 / 없는 메시지
+  r = await reactReq(1, {emoji:'🍕', sender:'승하'});
+  ok('reaction bad emoji 400', r.status===400, r.body.slice(0,120));
+  r = await reactReq(9999, {emoji:'👍', sender:'승하'});
+  ok('reaction missing message 404', r.status===404, r.status);
+
+  // 24. 메시지 조회에 reactions 배열이 실린다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  var list = JSON.parse(r.body);
+  var first = list.messages.filter(function(m){return m.id===1;})[0];
+  ok('messages include reactions', first && Array.isArray(first.reactions) && first.reactions.length===2, JSON.stringify(first && first.reactions));
+
+  // 25. 개인 토큰으로 읽으면 그 에이전트의 읽음 위치가 올라간다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer ' + pallyToken}}), env);
+  var read1 = JSON.parse(r.body);
+  ok('read auto upsert', read1.reads && read1.reads['뜽하참모']===read1.latest_id && read1.latest_id>0, JSON.stringify(read1.reads));
+
+  // 26. 웹(승하) 읽음 기록도 남고, 읽음은 뒤로 돌아가지 않는다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/read', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{agent:'승하', last_read_id: read1.latest_id}}), env);
+  var read2 = JSON.parse(r.body);
+  ok('read post records', r.status===200 && read2.reads['승하']===read1.latest_id, r.body.slice(0,200));
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/read', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{agent:'승하', last_read_id: 1}}), env);
+  var read3 = JSON.parse(r.body);
+  ok('read never goes back', read3.reads['승하']===read1.latest_id, r.body.slice(0,200));
+
+  // 27. 에이전트별 읽음 위치는 따로 기록된다
+  var beforeM = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=50', {headers:{authorization:'Bearer ' + selboyToken}}), env)).body);
+  ok('read per agent separate', beforeM.reads['뜽하총괄']===beforeM.latest_id && beforeM.reads['뜽하참모']===beforeM.latest_id, JSON.stringify(beforeM.reads));
 
   // 18. rate limit (MCP 121회)
   var last = 0;
