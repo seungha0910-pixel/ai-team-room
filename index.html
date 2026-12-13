@@ -667,7 +667,7 @@
     if (elRoomTitle) elRoomTitle.setAttribute('aria-expanded', 'false');
     setTimeout(function(){ elPanel.hidden = true; elScrim.hidden = true; }, 200);
   }
-  /* 방 이름(# general ▾)을 누르면 멤버 목록이 열립니다. */
+  /* 방 이름(전체 회의실 ▾)을 누르면 멤버 목록이 열립니다. */
   elRoomTitle.addEventListener('click', function(){
     if (!elPanel.hidden) closeMembers();
     else openMembers();
