@@ -688,11 +688,12 @@
     .opin .pitag{font-size:8px;padding:1px 3px;border-radius:4px}
     .opin .pcnt{top:-5px;right:-5px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;font-size:8.5px}
     .opin:hover,.opin:focus-visible{transform:translate(-50%,-50%)}
-    .opin.odeskpin{flex-direction:row;gap:3px;min-width:0;padding:2px 5px;border-radius:8px}
+    /* 핀 실측 좌표(책상 간격 11.2%)에서도 겹지 않도록 이모지 위·이름 아래 2줄로 좁힙니다. */
+    .opin.odeskpin{flex-direction:column;gap:0;min-width:0;padding:1px 4px 2px;border-radius:7px}
     .opin.odeskpin:after{display:none}
-    .odeskpin .dpav{font-size:9.5px}
+    .odeskpin .dpav{font-size:9.5px;line-height:1.05}
     .odeskpin .dpname{display:none}
-    .odeskpin .dpshort{display:inline;font-size:9.5px;font-weight:800;letter-spacing:-.02em}
+    .odeskpin .dpshort{display:inline;font-size:9.5px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
     .odeskpin .dpstate{display:none}
     .omap-hint{padding:6px 10px;font-size:9.5px}
     /* 핀을 누르면 뜨는 활동 카드: 폰에서는 읽기 편한 하단 시트로 큼직하게 띄웁니다. */
@@ -867,6 +868,7 @@
     timer: null,
     loading: false,
     members: [],
+    membersError: false,
     membersAt: 0,
     officeView: 'map',
     officePop: null
@@ -1018,15 +1020,16 @@
     });
     elMemberList.innerHTML = list.map(function(m){
       var idle = !m.last_activity;
-      var detail = idle ? '기록 없음' : relTime(m.last_activity);
-      var sub = idle ? '' : roomLabel(m.last_room);
+      var detail = state.membersError ? '불러오기 실패' : (idle ? '기록 없음' : relTime(m.last_activity));
+      var sub = idle || state.membersError ? '' : roomLabel(m.last_room);
       return '<div class="prow">' +
         '<span class="pav" aria-hidden="true">' + esc(m.emoji || '💬') + '</span>' +
         '<div class="pinfo"><div class="pname"><span>' + esc(m.name) + '</span></div>' +
         '<div class="prole">' + esc(m.role || '') + '</div></div>' +
-        '<div class="pstate' + (idle ? ' idle' : '') + '"><b>' + esc(detail) + '</b>' + esc(sub) + '</div>' +
+        '<div class="pstate' + (idle || state.membersError ? ' idle' : '') + '"><b>' + esc(detail) + '</b>' + esc(sub) + '</div>' +
         '</div>';
-    }).join('') || '<div class="empty" style="margin:24px auto">멤버 정보를 불러오는 중…</div>';
+    }).join('') || '<div class="empty" style="margin:24px auto">' +
+      (state.membersError ? '멤버 정보를 불러오지 못했습니다' : '멤버 정보를 불러오는 중…') + '</div>';
     try {
       elMemberClock.textContent = new Date().toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false});
     } catch(e){}
@@ -1035,9 +1038,15 @@
     state.membersAt = Date.now();
     return api('/api/agents').then(function(d){
       state.members = d.agents || [];
+      state.membersError = false;
       renderMembers();
       renderOffice();
-    }).catch(function(){});
+    }).catch(function(){
+      /* 조회 실패를 '기록 없음'과 섞지 않는다: 실패는 따로 표시한다. */
+      state.membersError = true;
+      renderMembers();
+      renderOffice();
+    });
   }
   function openMembers(){
     if (elOffice && !elOffice.hidden) closeOffice();
@@ -1295,19 +1304,21 @@
   $('navScrim').addEventListener('click', function(){ document.body.classList.remove('nav-open'); });
 
   /* ---------- 오피스 미니맵 (🗺️ 입체 맵 · 📋 카드 보기) ---------- */
-  /* office-map.png(1329x1183) 위 실제 시각을 보고 잡은 좌표입니다. */
+  /* office-map.png(1329x1183) 위 좌표. 키링이 실측한 값(2026-12-13 #112).
+     전체 회의실은 뒤 수납장이 아니라 회의 탁자 위(y 30). */
   var MAP_POS = {
     boss:      {left:'22%', top:'24%'},
-    general:   {left:'50%', top:'22%'},
+    general:   {left:'50%', top:'30%'},
     promotion: {left:'80%', top:'26%'},
     saju:      {left:'18%', top:'68%'},
     apartment: {left:'81%', top:'70%'}
   };
+  /* 책상 핀은 각 책상 상판 중앙 실측값입니다(440.3/605 → 44.3%/60.5%). */
   var DESK_POS = {
-    '뜽하참모': {left:'42%', top:'58%'},
-    '뜽하총괄': {left:'56%', top:'58%'},
-    '뜽하비서': {left:'42%', top:'75%'},
-    '뜽하신입': {left:'56%', top:'75%'}
+    '뜽하참모': {left:'44.3%', top:'60.5%'},
+    '뜽하총괄': {left:'55.5%', top:'60.5%'},
+    '뜽하비서': {left:'44.3%', top:'73.2%'},
+    '뜽하신입': {left:'55.5%', top:'73.2%'}
   };
   /* 폰의 좁은 도면에서는 책상 핀을 '이모지 + 짧은 이름(참모·총괄·비서·신입)'으로 줄입니다. */
   function shortName(name){ var s = String(name).replace(/^뜽하/, ''); return s || String(name); }
@@ -1373,9 +1384,10 @@
     elInput.setSelectionRange(pos, pos);
     autosize();
     syncSendState();
-    toast('@' + name + ' 멘션을 넣었어요');
+    toast('@' + name + ' 호출을 남겼어요 (다음 확인 때 전달)');
   }
   function pinState(m){
+    if (state.membersError) return {text:'불러오기 실패', idle:false, error:true};
     if (!m || !m.last_activity) return {text:'기록 없음', idle:true};
     return {text: relTime(m.last_activity), idle:false};
   }
@@ -1414,16 +1426,18 @@
       var metaInfo = AGENTS[m.name] || {};
       var emoji = m.emoji || metaInfo.emoji || '💬';
       /* 실제 D1 기록이 있을 때만 '○분 전 · 방'을 보여 준다. 없으면 '기록 없음'. */
-      var stateText = m.last_activity
-        ? relTime(m.last_activity) + (m.last_room ? ' · ' + roomLabel(m.last_room) : '')
-        : '기록 없음';
+      var stateText = state.membersError
+        ? '불러오기 실패'
+        : (m.last_activity
+          ? relTime(m.last_activity) + (m.last_room ? ' · ' + roomLabel(m.last_room) : '')
+          : '기록 없음');
       return '<div class="odesk">' +
         '<button type="button" class="dgo" data-office-desk="' + esc(m.name) + '" title="' + esc((m.role || '') + ' · 눌러서 이동') + '">' +
           '<span class="dav" aria-hidden="true">' + esc(emoji) + '</span>' +
           '<b>' + esc(m.name) + '</b>' +
           '<small class="dstate">' + esc(stateText) + '</small>' +
         '</button>' +
-        '<div class="dact"><button type="button" data-office-mention="' + esc(m.name) + '">@부르기</button></div>' +
+        '<div class="dact"><button type="button" data-office-mention="' + esc(m.name) + '">호출 남기기</button></div>' +
       '</div>';
     }).join('');
     elOfficeBody.innerHTML =
@@ -1463,7 +1477,9 @@
       if (!p) return '';
       var m = agentByName(name) || {name:name, role:meta.role, emoji:meta.emoji};
       var st = pinState(m);
-      var label = name + ', ' + (st.idle ? '기록 없음' : '마지막 활동 ' + st.text + (m.last_room ? ' · #' + roomLabel(m.last_room) : ''));
+      var label = name + ', ' + (st.error ? '기록을 불러오지 못했습니다'
+        : st.idle ? '기록 없음'
+        : '마지막 확인(글·읽음) ' + st.text + (m.last_room ? ' · #' + roomLabel(m.last_room) : ''));
       return '<button type="button" class="opin odeskpin" data-office-desk="' + esc(name) + '"' +
         ' style="left:' + p.left + ';top:' + p.top + '" aria-label="' + esc(label) + '">' +
         '<span class="dpav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
@@ -1479,13 +1495,13 @@
       '<div class="omap-scroll" id="officeMapScroll">' +
         '<div class="omap" id="officeMap" role="group" aria-label="2.5D 입체 오피스 맵">' +
           '<img class="omap-img" src="/office-map.png" alt="2.5D 입체 오피스 도면 — 대표실, 전체 회의실, 라운지, 서재, 원탁 회의실, 4총사 자리" draggable="false">' +
-          '<button type="button" class="opin obosspin" data-office-room="general" style="left:' + MAP_POS.boss.left + ';top:' + MAP_POS.boss.top + '" aria-label="승하 대표실, 누르면 전체 회의실로 이동">' +
+          '<button type="button" class="opin obosspin" data-office-room="general" style="left:' + MAP_POS.boss.left + ';top:' + MAP_POS.boss.top + '" title="승하 대표실 — 누르면 # 전체 회의실로 이동" aria-label="승하 대표실, 누르면 # 전체 회의실로 이동">' +
             '<span class="pih" aria-hidden="true">👑</span><span class="pit">승하 대표실</span>' +
           '</button>' +
           rooms + desks +
         '</div>' +
       '</div>' +
-      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span></div>';
+      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>👑 승하 대표실</b> 누르면 # 전체 회의실로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span></div>';
     if (state.officePop) openDeskPopover(state.officePop, null, true);
   }
 
@@ -1514,11 +1530,13 @@
         '<button type="button" class="px" data-pop-close aria-label="닫기">×</button>' +
         '<div class="pwho"><span class="pav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
           '<div><b>' + esc(name) + '</b><small>' + esc(m.role || meta.role || '') + '</small></div></div>' +
-        '<div class="pmeta">' + (st.idle
-          ? '마지막 활동: 기록 없음'
-          : '마지막 활동: <b>' + esc(st.text) + '</b>' + (room ? ' · #' + esc(room) : '')) + '</div>' +
+        '<div class="pmeta">' + (st.error
+          ? '마지막 확인(글·읽음): <b>불러오기 실패</b>'
+          : st.idle
+          ? '마지막 확인(글·읽음): 기록 없음'
+          : '마지막 확인(글·읽음): <b>' + esc(st.text) + '</b>' + (room ? ' · #' + esc(room) : '')) + '</div>' +
         '<div class="pacts">' +
-          '<button type="button" class="primary" data-pop-mention="' + esc(name) + '">@부르기</button>' +
+          '<button type="button" class="primary" data-pop-mention="' + esc(name) + '">호출 남기기</button>' +
           (room
             ? '<button type="button" data-pop-visit="' + esc(name) + '">마지막 방 가기</button>'
             : '<button type="button" disabled>이동할 방 없음</button>') +
@@ -1571,7 +1589,8 @@
     }
     var room = t.closest('[data-office-room]');
     if (room){ goOfficeRoom(room.getAttribute('data-office-room')); return; }
-    if (t.closest('.omap')) closeDeskPopover();
+    /* 팝오버 바깥이면 오피스 어디든(헤더·힌트 줄·여백·푸터) 닫는다. */
+    if (elOffice.querySelector('.odeskpop') && !t.closest('.odeskpop') && !t.closest('.odeskpin')) closeDeskPopover();
   });
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' || !elOffice || elOffice.hidden) return;
