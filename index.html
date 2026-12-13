@@ -470,6 +470,117 @@
   .odesk .dact button:hover{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
   .office-foot{padding:9px 16px 11px;border-top:1px solid var(--line-soft);font-size:10.5px;color:var(--faint);line-height:1.5;background:var(--surface)}
 
+  /* ---------- 오피스 보기 전환 (🗺️ 입체 맵 ↔ 📋 카드 보기) ---------- */
+  .office.wide{
+    width:min(920px,94vw,calc((94vh - 150px) * 1.12342 + 2px));
+    max-height:min(94vh,900px);
+  }
+  .office header .office-tabs{
+    display:inline-flex;gap:2px;flex:0 0 auto;margin-left:10px;padding:2px;
+    background:var(--surface-2);border:1px solid var(--line-soft);border-radius:999px;
+  }
+  .office header button.office-tab{
+    height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;
+    display:inline-flex;align-items:center;gap:3px;
+    font-size:11.5px;font-weight:700;line-height:1;letter-spacing:-.01em;color:var(--muted);
+  }
+  .office header button.office-tab:hover{color:var(--text)}
+  .office header button.office-tab[aria-selected="true"]{
+    background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.13)
+  }
+
+  /* ---------- 입체 맵 ---------- */
+  .office-body.mapmode{
+    padding:0;gap:0;background-image:linear-gradient(180deg,#f3f5f8 0%,#eaedf2 100%);
+    background-size:auto;
+  }
+  .omap-scroll{
+    position:relative;width:100%;
+    overflow-x:auto;overflow-y:hidden;
+    overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;
+    scrollbar-width:thin;
+  }
+  .omap-scroll::-webkit-scrollbar{height:8px}
+  .omap-scroll::-webkit-scrollbar-thumb{background:rgba(16,24,40,.18);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+  .omap{
+    position:relative;margin:0 auto;
+    width:100%;min-width:0;
+    max-width:calc((94vh - 150px) * 1.12342);
+    aspect-ratio:1329 / 1183;
+    touch-action:pan-x pan-y;
+  }
+  .omap-img{
+    position:absolute;inset:0;width:100%;height:100%;display:block;
+    object-fit:cover;user-select:none;-webkit-user-drag:none;
+  }
+  .opin{
+    position:absolute;transform:translate(-50%,-50%);z-index:2;
+    display:inline-flex;align-items:center;gap:5px;
+    min-height:30px;padding:6px 11px;
+    border:1px solid rgba(16,24,40,.16);border-radius:999px;
+    background:rgba(255,255,255,.95);
+    box-shadow:0 3px 10px rgba(16,24,40,.18),0 1px 2px rgba(16,24,40,.10);
+    color:#1f2937;font-size:11.5px;font-weight:700;line-height:1;letter-spacing:-.01em;white-space:nowrap;
+    -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);cursor:pointer;
+    transition:transform .14s ease,box-shadow .14s ease,background .14s ease;
+  }
+  .opin:hover,.opin:focus-visible{transform:translate(-50%,-50%) scale(1.05);box-shadow:0 7px 18px rgba(16,24,40,.24);z-index:4}
+  .opin:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .opin .pih{font-size:12px;line-height:1;opacity:.92}
+  .opin.here{border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(255,92,138,.20),0 4px 12px rgba(16,24,40,.18)}
+  .opin .pitag{font-size:9px;font-weight:800;color:var(--accent-dark);background:var(--accent-soft);border-radius:6px;padding:2px 4px;line-height:1}
+  .opin .pcnt{
+    position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 5px;
+    display:grid;place-items:center;border-radius:9px;background:var(--accent);color:#fff;
+    font-size:10.5px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;
+    box-shadow:0 1px 3px rgba(221,72,116,.4)
+  }
+  .opin.obosspin{background:rgba(255,247,250,.96);border-color:var(--accent-line)}
+  .opin.odeskpin{
+    flex-direction:column;gap:1px;min-width:76px;padding:5px 9px 6px;border-radius:11px;
+    background:rgba(255,255,255,.96);
+  }
+  .opin.odeskpin:after{
+    content:'';position:absolute;left:50%;bottom:-5px;width:9px;height:9px;
+    transform:translateX(-50%) rotate(45deg);background:#fff;
+    border-right:1px solid rgba(16,24,40,.14);border-bottom:1px solid rgba(16,24,40,.14);
+    border-radius:0 0 2px 0;
+  }
+  .odeskpin .dpav{font-size:13.5px;line-height:1.1}
+  .odeskpin .dpname{font-size:11px;font-weight:800;letter-spacing:-.02em}
+  .odeskpin .dpstate{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:600;color:var(--muted)}
+  .odeskpin .dpstate.idle{color:var(--faint);font-weight:500}
+  .dpdot{width:5px;height:5px;border-radius:50%;background:#94a3b8;flex:0 0 auto}
+  .odeskpop{
+    position:absolute;z-index:7;width:236px;padding:12px 13px 11px;
+    transform:translate(-50%,calc(-100% - 28px));
+    background:#fff;border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 18px 44px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.08);
+  }
+  .odeskpop:after{
+    content:'';position:absolute;left:50%;bottom:-6px;width:11px;height:11px;
+    transform:translateX(-50%) rotate(45deg);background:#fff;
+    border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0 0 2px 0;
+  }
+  .odeskpop .px{position:absolute;top:5px;right:5px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--faint);font-size:15px;line-height:1}
+  .odeskpop .px:hover{background:var(--surface-2);color:var(--text)}
+  .odeskpop .pwho{display:flex;align-items:center;gap:9px;padding-right:22px}
+  .odeskpop .pav{width:34px;height:34px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;background:var(--surface-2);border:1px solid var(--line-soft)}
+  .odeskpop .pwho b{display:block;font-size:13.5px;line-height:1.25;letter-spacing:-.01em}
+  .odeskpop .pwho small{display:block;margin-top:1px;font-size:10.5px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .odeskpop .pmeta{margin-top:9px;font-size:11px;line-height:1.55;color:var(--muted);word-break:keep-all}
+  .odeskpop .pmeta b{font-size:11px;color:var(--text)}
+  .odeskpop .pacts{display:flex;gap:6px;margin-top:10px}
+  .odeskpop .pacts button{
+    flex:1;height:31px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);
+    font-size:11px;font-weight:700;color:var(--text-2);white-space:nowrap;
+  }
+  .odeskpop .pacts button:hover{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
+  .odeskpop .pacts button.primary{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
+  .odeskpop .pacts button[disabled]{opacity:.55;color:var(--faint)}
+  .omap-hint{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 14px;border-top:1px solid var(--line-soft);background:var(--surface);font-size:10.5px;color:var(--faint);line-height:1.45}
+  .omap-hint b{font-weight:700;color:var(--muted)}
+
   /* ---------- gate ---------- */
   .gate{
     position:fixed;inset:0;background:linear-gradient(180deg,#fff3f7 0%,#f5f6f8 70%);
@@ -541,7 +652,21 @@
     .officebtn .ob-tx{display:none}
     .officebtn .ob-ic{font-size:16px}
     .office{width:94vw;max-height:86vh;border-radius:16px}
+    .office.wide{width:96vw;max-height:88vh}
+    .office header{padding:11px 12px 10px;gap:6px}
+    .office header b{font-size:14.5px}
+    .office header .office-tabs{margin-left:auto;padding:2px}
+    .office header button.office-tab{height:24px;padding:0 8px;font-size:10.5px}
+    .office header .office-clock{display:none}
     .office-body{padding:12px 12px 14px;gap:14px}
+    .office-body.mapmode{padding:0;gap:0}
+    .omap{width:680px;min-width:680px;max-width:none}
+    .opin{min-height:34px;padding:7px 11px;font-size:12px}
+    .opin.odeskpin{min-width:84px;padding:6px 9px 7px}
+    .odeskpin .dpname{font-size:11.5px}
+    .odeskpin .dpstate{font-size:10px}
+    .odeskpop{width:min(248px,calc(100vw - 40px))}
+    .omap-hint{padding:7px 12px;font-size:10px}
     .oroomgrid{grid-template-columns:1fr}
     .oroom{min-height:0}
     .odeskgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -631,6 +756,10 @@
 <section class="office" id="officePanel" hidden role="dialog" aria-modal="true" aria-labelledby="officeTitle">
   <header>
     <b id="officeTitle">🏢 오피스</b>
+    <div class="office-tabs" role="tablist" aria-label="오피스 보기 방식">
+      <button type="button" class="office-tab" role="tab" id="officeTabMap" data-office-view="map" aria-selected="true" aria-controls="officeBody">🗺️ 입체 맵</button>
+      <button type="button" class="office-tab" role="tab" id="officeTabCards" data-office-view="cards" aria-selected="false" aria-controls="officeBody">📋 카드 보기</button>
+    </div>
     <small class="office-clock" id="officeClock"></small>
     <button id="officeClose" aria-label="닫기">×</button>
   </header>
@@ -681,7 +810,9 @@
     timer: null,
     loading: false,
     members: [],
-    membersAt: 0
+    membersAt: 0,
+    officeView: 'map',
+    officePop: null
   };
 
   var $ = function(id){ return document.getElementById(id); };
@@ -1106,23 +1237,48 @@
   $('sidebarClose').addEventListener('click', function(){ document.body.classList.remove('nav-open'); });
   $('navScrim').addEventListener('click', function(){ document.body.classList.remove('nav-open'); });
 
-  /* ---------- 오피스 미니맵 (대표실 입구 · 방 4개 · 4총사 자리) ---------- */
+  /* ---------- 오피스 미니맵 (🗺️ 입체 맵 · 📋 카드 보기) ---------- */
+  /* office-map.png(1329x1183) 위 실제 시각을 보고 잡은 좌표입니다. */
+  var MAP_POS = {
+    boss:      {left:'22%', top:'24%'},
+    general:   {left:'50%', top:'22%'},
+    promotion: {left:'80%', top:'26%'},
+    saju:      {left:'18%', top:'68%'},
+    apartment: {left:'81%', top:'70%'}
+  };
+  var DESK_POS = {
+    '뜽하참모': {left:'42%', top:'58%'},
+    '뜽하총괄': {left:'56%', top:'58%'},
+    '뜽하비서': {left:'42%', top:'75%'},
+    '뜽하신입': {left:'56%', top:'75%'}
+  };
   function openOffice(){
     if (!elOffice) return;
     closeMembers();
+    state.officeView = 'map';
+    state.officePop = null;
     elOfficeScrim.hidden = false;
     elOffice.hidden = false;
     if (elOfficeBtn) elOfficeBtn.setAttribute('aria-expanded', 'true');
     renderOffice();
     state.membersAt = Date.now();
-    loadRooms().then(renderOffice).catch(function(){});
+    loadRooms().then(function(){ renderOffice(); }).catch(function(){});
     loadMembers();
   }
   function closeOffice(){
     if (!elOffice || elOffice.hidden) return;
+    closeDeskPopover();
     elOffice.hidden = true;
     elOfficeScrim.hidden = true;
     if (elOfficeBtn) elOfficeBtn.setAttribute('aria-expanded', 'false');
+  }
+  function setOfficeView(view){
+    var v = view === 'cards' ? 'cards' : 'map';
+    if (state.officeView === v) return;
+    state.officeView = v;
+    closeDeskPopover();
+    elOfficeBody.scrollTop = 0;
+    renderOffice();
   }
   function agentByName(name){
     return state.members.filter(function(m){ return m.name === name; })[0] || null;
@@ -1158,7 +1314,24 @@
     syncSendState();
     toast('@' + name + ' 멘션을 넣었어요');
   }
+  function pinState(m){
+    if (!m || !m.last_activity) return {text:'기록 없음', idle:true};
+    return {text: relTime(m.last_activity), idle:false};
+  }
   function renderOffice(){
+    if (!elOffice || elOffice.hidden) return;
+    var mapView = state.officeView !== 'cards';
+    elOffice.classList.toggle('wide', mapView);
+    elOfficeBody.classList.toggle('mapmode', mapView);
+    var tabMap = $('officeTabMap'), tabCards = $('officeTabCards');
+    if (tabMap) tabMap.setAttribute('aria-selected', mapView ? 'true' : 'false');
+    if (tabCards) tabCards.setAttribute('aria-selected', mapView ? 'false' : 'true');
+    if (mapView) renderOfficeMap(); else renderOfficeCards();
+    try {
+      elOfficeClock.textContent = new Date().toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false});
+    } catch(e){}
+  }
+  function renderOfficeCards(){
     if (!elOffice || elOffice.hidden) return;
     var cur = state.room;
     var roomsHtml = state.rooms.map(function(r){
@@ -1205,6 +1378,98 @@
       elOfficeClock.textContent = new Date().toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false});
     } catch(e){}
   }
+
+  /* 입체 맵: office-map.png 위에 방·대표실·책상 핀을 % 좌표로 올립니다. */
+  function renderOfficeMap(){
+    var cur = state.room;
+    var rooms = state.rooms.map(function(r){
+      var p = MAP_POS[r.slug] || {left:'50%', top:'50%'};
+      var here = r.slug === cur;
+      var n = here ? 0 : unreadOf(r);
+      var when = r.last_message_at ? relTime(r.last_message_at) + ' 활동' : '기록 없음';
+      return '<button type="button" class="opin oroompin' + (here ? ' here' : '') + '" data-office-room="' + esc(r.slug) + '"' +
+        ' style="left:' + p.left + ';top:' + p.top + '"' +
+        ' aria-label="' + esc(r.name + (here ? ', 지금 여기' : '') + ', ' + when + (n ? ', 안 읽은 글 ' + n + '개' : '')) + '">' +
+        '<span class="pih" aria-hidden="true">#</span>' +
+        '<span class="pit">' + esc(r.name) + '</span>' +
+        (here ? '<span class="pitag">지금 여기</span>' : '') +
+        (n > 0 ? '<span class="pcnt" aria-hidden="true">' + cntText(n) + '</span>' : '') +
+      '</button>';
+    }).join('');
+    var desks = AI_NAMES.map(function(name){
+      var meta = AGENTS[name] || {};
+      var p = DESK_POS[name];
+      if (!p) return '';
+      var m = agentByName(name) || {name:name, role:meta.role, emoji:meta.emoji};
+      var st = pinState(m);
+      var label = name + ', ' + (st.idle ? '기록 없음' : '마지막 활동 ' + st.text + (m.last_room ? ' · #' + roomLabel(m.last_room) : ''));
+      return '<button type="button" class="opin odeskpin" data-office-desk="' + esc(name) + '"' +
+        ' style="left:' + p.left + ';top:' + p.top + '" aria-label="' + esc(label) + '">' +
+        '<span class="dpav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
+        '<span class="dpname">' + esc(name) + '</span>' +
+        '<span class="dpstate' + (st.idle ? ' idle' : '') + '">' +
+          '<span class="dpdot" style="background:' + esc(meta.color || '#94a3b8') + '" aria-hidden="true"></span>' +
+          esc(st.text) +
+        '</span>' +
+      '</button>';
+    }).join('');
+    elOfficeBody.innerHTML =
+      '<div class="omap-scroll" id="officeMapScroll">' +
+        '<div class="omap" id="officeMap" role="group" aria-label="2.5D 입체 오피스 맵">' +
+          '<img class="omap-img" src="/office-map.png" alt="2.5D 입체 오피스 도면 — 대표실, 전체 회의실, 라운지, 서재, 원탁 회의실, 4총사 자리" draggable="false">' +
+          '<button type="button" class="opin obosspin" data-office-room="general" style="left:' + MAP_POS.boss.left + ';top:' + MAP_POS.boss.top + '" aria-label="승하 대표실, 누르면 전체 회의실로 이동">' +
+            '<span class="pih" aria-hidden="true">👑</span><span class="pit">승하 대표실</span>' +
+          '</button>' +
+          rooms + desks +
+        '</div>' +
+      '</div>' +
+      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span><span>가로로 밀어서 둘러보기</span></div>';
+    if (state.officePop) openDeskPopover(state.officePop, null, true);
+  }
+
+  /* AI 책상 핀 팝오버: 실제 last_activity 만 표시하고, 버튼 두 개(@부르기 / 마지막 방 가기)를 둡니다. */
+  function closeDeskPopover(){
+    state.officePop = null;
+    var pop = elOfficeBody ? elOfficeBody.querySelector('.odeskpop') : null;
+    if (pop) pop.remove();
+  }
+  function openDeskPopover(name, pinEl, keepScroll){
+    var map = elOfficeBody.querySelector('.omap');
+    if (!map) return;
+    var prev = map.querySelector('.odeskpop');
+    if (prev) prev.remove();
+    var p = DESK_POS[name];
+    if (!p) return;
+    var meta = AGENTS[name] || {};
+    var m = agentByName(name) || {name:name, role:meta.role, emoji:meta.emoji};
+    var st = pinState(m);
+    var room = roomExists(m.last_room) ? roomLabel(m.last_room) : '';
+    map.insertAdjacentHTML('beforeend',
+      '<div class="odeskpop" role="dialog" aria-label="' + esc(name + ' 활동 카드') + '" data-pop-name="' + esc(name) + '" style="left:' + p.left + ';top:' + p.top + '">' +
+        '<button type="button" class="px" data-pop-close aria-label="닫기">×</button>' +
+        '<div class="pwho"><span class="pav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
+          '<div><b>' + esc(name) + '</b><small>' + esc(m.role || meta.role || '') + '</small></div></div>' +
+        '<div class="pmeta">' + (st.idle
+          ? '마지막 활동: 기록 없음'
+          : '마지막 활동: <b>' + esc(st.text) + '</b>' + (room ? ' · #' + esc(room) : '')) + '</div>' +
+        '<div class="pacts">' +
+          '<button type="button" class="primary" data-pop-mention="' + esc(name) + '">@부르기</button>' +
+          (room
+            ? '<button type="button" data-pop-visit="' + esc(name) + '">마지막 방 가기</button>'
+            : '<button type="button" disabled>이동할 방 없음</button>') +
+        '</div>' +
+      '</div>');
+    state.officePop = name;
+    if (keepScroll) return;
+    var pop = map.querySelector('.odeskpop');
+    var sc = elOfficeBody.querySelector('.omap-scroll');
+    if (pinEl && pop && sc){
+      var pr = pinEl.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      var want = sc.scrollLeft + (pr.left - sr.left) - (sr.width - pr.width) / 2;
+      var max = Math.max(0, sc.scrollWidth - sc.clientWidth);
+      sc.scrollLeft = Math.max(0, Math.min(max, want));
+    }
+  }
   if (elOfficeBtn){
     elOfficeBtn.addEventListener('click', function(){
       if (elOffice && !elOffice.hidden) closeOffice();
@@ -1220,15 +1485,33 @@
   elOfficeScrim.addEventListener('click', closeOffice);
   elOffice.addEventListener('click', function(e){
     var t = e.target;
-    var men = t.closest ? t.closest('[data-office-mention]') : null;
+    if (!t.closest) return;
+    var view = t.closest('[data-office-view]');
+    if (view){ setOfficeView(view.getAttribute('data-office-view')); return; }
+    var pclose = t.closest('[data-pop-close]');
+    if (pclose){ closeDeskPopover(); return; }
+    var pmen = t.closest('[data-pop-mention]');
+    if (pmen){ mentionAgent(pmen.getAttribute('data-pop-mention')); return; }
+    var pvisit = t.closest('[data-pop-visit]');
+    if (pvisit){ visitDesk(pvisit.getAttribute('data-pop-visit')); return; }
+    if (t.closest('.odeskpop')) return;
+    var men = t.closest('[data-office-mention]');
     if (men){ mentionAgent(men.getAttribute('data-office-mention')); return; }
-    var desk = t.closest ? t.closest('[data-office-desk]') : null;
-    if (desk){ visitDesk(desk.getAttribute('data-office-desk')); return; }
-    var room = t.closest ? t.closest('[data-office-room]') : null;
+    var desk = t.closest('[data-office-desk]');
+    if (desk){
+      var name = desk.getAttribute('data-office-desk');
+      if (state.officeView === 'cards') visitDesk(name);
+      else openDeskPopover(name, desk);
+      return;
+    }
+    var room = t.closest('[data-office-room]');
     if (room){ goOfficeRoom(room.getAttribute('data-office-room')); return; }
+    if (t.closest('.omap')) closeDeskPopover();
   });
   document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape' && elOffice && !elOffice.hidden) closeOffice();
+    if (e.key !== 'Escape' || !elOffice || elOffice.hidden) return;
+    if (elOfficeBody.querySelector('.odeskpop')){ closeDeskPopover(); return; }
+    closeOffice();
   });
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape' && document.body.classList.contains('nav-open')) document.body.classList.remove('nav-open');
