@@ -1434,10 +1434,22 @@
     if (roomExists(slug)){ goOfficeRoom(slug); return; }
     toast(name + ' 님은 아직 ' + (m && m.last_activity ? '방 기록' : '활동 기록') + '이 없어 이동할 방이 없어요');
   }
-  /* @부르기: 입력창 커서 자리에 '@이름 ' 을 넣고 오피스를 닫는다. */
+  /* @부르기: 입력창이 비어 있으면 '@이름 #방 확인 부탁해 ' 로 어느 방을 봐 달라는지까지
+     채워 주고, 이미 쓰던 글이 있으면 그 글은 그대로 두고 커서 자리에 '@이름 ' 만 넣는다. */
   function mentionAgent(name){
     var v = elInput.value;
     var caret = elInput.selectionStart == null ? v.length : elInput.selectionStart;
+    if (!v.trim()){
+      elInput.value = '@' + name + ' #' + roomLabel(state.room) + ' 확인 부탁해 ';
+      var end = elInput.value.length;
+      closeOffice();
+      elInput.focus();
+      elInput.setSelectionRange(end, end);
+      autosize();
+      syncSendState();
+      toast('@' + name + ' 호출을 남겼어요 (다음 확인 때 전달)');
+      return;
+    }
     var prev = v.slice(0, caret);
     var ins = (prev && !/\s$/.test(prev) ? ' ' : '') + '@' + name + ' ';
     elInput.value = prev + ins + v.slice(caret);
