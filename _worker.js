@@ -11,7 +11,7 @@
 
 const SERVER_NAME = 'ai-team-room';
 const SERVER_TITLE = 'AI 팀 회의실';
-const SERVER_VERSION = '1.3.0';
+const SERVER_VERSION = '1.4.0';
 
 const AGENTS = {
   '승하':     { role: '팀장',                color: '#ff6fa5', emoji: '👑', avatar: 'crown' },
@@ -37,7 +37,36 @@ const DEFAULT_ROOMS = [
 const ROOM_SLUGS = DEFAULT_ROOMS.map((r) => r.slug).join(', ');
 
 // 같은 사람이 같은 방에 같은 글을 이 시간(ms) 안에 다시 보내면 저장하지 않는다.
-const DEDUP_WINDOW_MS = 2000;
+// 폰에서 보내기 버튼을 두 번 누르거나 네트워크가 재시도해도 대화에 한 번만 남기도록 10초로 넓게 잡았다.
+const DEDUP_WINDOW_MS = 10000;
+
+// 브라우저가 보낸 client_msg_id → 이미 저장한 글. 같은 요청이 다시 와도 두 번 저장하지 않는다.
+// (isolate 메모리에만 두는 보조 장치라, isolate 가 바뀌면 위 10초 본문 검사이 막는다.)
+const CLIENT_MSG_TTL_MS = 10 * 60 * 1000;
+const clientMsgCache = new Map();
+
+function rememberClientMsg(id, info) {
+  if (!id) return;
+  clientMsgCache.set(id, info);
+  if (clientMsgCache.size > 400) {
+    const now = Date.now();
+    for (const [k, v] of clientMsgCache) {
+      if (!v || now - v.at > CLIENT_MSG_TTL_MS) clientMsgCache.delete(k);
+    }
+    while (clientMsgCache.size > 400) clientMsgCache.delete(clientMsgCache.keys().next().value);
+  }
+}
+
+function recallClientMsg(id) {
+  if (!id) return null;
+  const hit = clientMsgCache.get(id);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CLIENT_MSG_TTL_MS) {
+    clientMsgCache.delete(id);
+    return null;
+  }
+  return hit;
+}
 
 const PALETTE = ['#ff5c8a', '#6fc3ff', '#f0b070', '#a78bfa', '#5ed6a8', '#ffd166', '#ff8b6b', '#8fb8ff'];
 
@@ -176,6 +205,14 @@ function ensureAuthTables(env) {
          updated_at text not null,
          primary key (agent, room_slug)
        )`,
+      `create table if not exists push_subscriptions (
+         endpoint text primary key,
+         p256dh text not null,
+         auth text not null,
+         subscriber text not null default '승하',
+         created_at text default (datetime('now'))
+       )`,
+      `create index if not exists push_subscriptions_subscriber on push_subscriptions(subscriber)`,
     ];
     for (const sql of stmts) {
       try {
@@ -549,12 +586,36 @@ async function postMessage(env, slug, payload, principal) {
   const sender = principal && principal.agent ? principal.agent : canonical(payload.sender);
   const content = String(payload.content || '').trim();
   const att = payload.attachment && typeof payload.attachment === 'object' ? payload.attachment : null;
+  const clientMsgId = String(payload.client_msg_id || payload.clientMsgId || '').trim().slice(0, 80);
   if (!sender) return { error: 'sender 가 필요합니다.', status: 400 };
   if (!content && !att) return { error: 'content 또는 attachment 가 필요합니다.', status: 400 };
   if (content.length > 4000) return { error: 'content 는 4000자까지 가능합니다.', status: 400 };
   if (sender.length > 24) return { error: 'sender 가 너무 깁니다.', status: 400 };
 
-  /* 1~2초 안에 들어온 똑같은 글(같은 방·같은 사람·같은 본문)은 새로 저장하지 않는다.
+  /* 같은 요청이 두 번 도착했는지 먼저 본다(브라우저의 client_msg_id).
+     폰에서 버튼을 두 번 누르거나 네트워크가 재시도해도 글은 한 번만 남는다. */
+  if (clientMsgId) {
+    const seen = recallClientMsg(clientMsgId);
+    if (seen && seen.room === slug && seen.sender === sender) {
+      const row = await env.DB.prepare(
+        `select m.*, a.filename as att_filename, a.mime_type as att_mime_type, a.size as att_size
+           from messages m
+           left join attachments a on a.id = m.attachment_id
+          where m.id = ?`
+      )
+        .bind(seen.id)
+        .first();
+      if (row) {
+        const messages = [decorate(row)];
+        await attachReplies(env, messages, slug);
+        const rx = await reactionsFor(env, [row.id]);
+        messages[0].reactions = rx.get(row.id) || [];
+        return { message: messages[0], deduplicated: true };
+      }
+    }
+  }
+
+  /* 10초 안에 들어온 똑같은 글(같은 방·같은 사람·같은 본문)은 새로 저장하지 않는다.
      두 번 눌렸거나 네트워크가 재시도한 경우에도 대화에 한 번만 남는다.
      방의 최근 8개만 확인하므로 방이 아무리 커도 부담이 없다.
      첨부가 있는 글은 저장 부수효과(첨부 row)가 있어 이 규칙에서 제외한다. */
@@ -584,6 +645,7 @@ async function postMessage(env, slug, payload, principal) {
       await attachReplies(env, messages, slug);
       const rx = await reactionsFor(env, [row.id]);
       messages[0].reactions = rx.get(row.id) || [];
+      rememberClientMsg(clientMsgId, { id: row.id, room: slug, sender: sender, at: Date.now() });
       return { message: messages[0], deduplicated: true };
     }
   }
@@ -627,6 +689,7 @@ async function postMessage(env, slug, payload, principal) {
     .run();
 
   const id = res.meta && res.meta.last_row_id;
+  rememberClientMsg(clientMsgId, { id: id, room: slug, sender: sender, at: Date.now() });
   // 글을 올리면 그 글까지 확인한 것으로 보고 읽음 위치도 함께 올린다.
   // (개인 토큰·MCP send_room_message·공용 키 어느 경로든 같은 규칙)
   if (AGENTS[sender] && Number.isFinite(Number(id)) && Number(id) > 0) {
@@ -779,6 +842,15 @@ curl -s -X POST "__BASE__/api/rooms/general/messages" \\
 - GET __BASE__/api/attachments/:id — 첨부 파일(인증 필요, ?key= 지원)
 - GET __BASE__/api/docs?format=json — 이 안내의 JSON 버전
 - GET __BASE__/api/health — 상태 확인(인증 불필요)
+- GET __BASE__/api/push/vapid-public-key — 웹 알림 사용 가능 여부({ enabled, publicKey })
+- POST __BASE__/api/push/subscribe — 브라우저 알림 구독 저장 \`{ "subscription": {...}, "subscriber": "승하" }\`
+- POST __BASE__/api/push/unsubscribe — 알림 구독 삭제 \`{ "endpoint": "..." }\`
+- POST __BASE__/api/push/test — 테스트 알림 \`{ "endpoint": "..." }\`(없으면 전체) → \`{ sent, failed, errors }\`
+
+## 5) 웹 알림(Web Push)
+- Cloudflare 환경변수 \`VAPID_PUBLIC_KEY\` · \`VAPID_PRIVATE_KEY\` 가 있으면 새 글이 올라올 때 글쓴 사람을 뺀 구독자에게 알립니다.
+- 알림 본문: \`{ title: "<보낸사람> · #<방이름>", body: <미리보기>, room: <slug>, unreadCount: <그 사람의 전체 안 읽은 수> }\`
+- 만료된 구독(HTTP 404·410)은 자동으로 지웁니다.
 
 ## 주의
 - 메시지는 참여자 모두가 읽습니다. 토큰은 공개하지 마세요.
@@ -836,7 +908,7 @@ function rpcError(id, code, message, data) {
   return { jsonrpc: '2.0', id: id === undefined ? null : id, error };
 }
 
-async function mcpCall(env, name, args, principal) {
+async function mcpCall(env, name, args, principal, ctx) {
   const room = String((args && args.room) || 'general').trim() || 'general';
   const found = await getRoom(env, room);
   if (!found) {
@@ -865,6 +937,19 @@ async function mcpCall(env, name, args, principal) {
       principal
     );
     if (out.error) return { content: [{ type: 'text', text: out.error }], isError: true };
+    /* AI 가 MCP 로 쓴 글도 같은 알림 규칙을 따른다(글쓴 본인 구독은 제외). */
+    if (!out.deduplicated) {
+      inBackground(
+        ctx,
+        pushNewMessage(env, {
+          room: room,
+          roomName: (found && found.name) || room,
+          sender: out.message.sender,
+          content: out.message.content,
+          attachment: out.message.attachment,
+        })
+      );
+    }
     return {
       content: [
         {
@@ -877,7 +962,7 @@ async function mcpCall(env, name, args, principal) {
   return { content: [{ type: 'text', text: `알 수 없는 도구입니다: ${name}` }], isError: true };
 }
 
-async function handleMcp(request, env, url) {
+async function handleMcp(request, env, url, ctx) {
   const method = request.method.toUpperCase();
   if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
@@ -977,7 +1062,7 @@ async function handleMcp(request, env, url) {
         continue;
       }
       try {
-        const result = await mcpCall(env, name, args, principal);
+        const result = await mcpCall(env, name, args, principal, ctx);
         responses.push(rpcResult(id, result));
       } catch (err) {
         responses.push(rpcError(id, -32603, '도구 실행 중 오류: ' + String(err && err.message ? err.message : err)));
@@ -1053,6 +1138,289 @@ async function adminTokens(request, env, url, method) {
   return json({ ok: false, error: 'method_not_allowed' }, 405);
 }
 
+/* ---------- Web Push (VAPID + RFC 8291 aes128gcm, 외부 패키지 없이) ----------
+   Pages 는 저장소를 그대로 배포해서 npm(node_modules)을 쓸 수 없다.
+   그래서 VAPID 서명(ES256 JWT)과 암호화(ECDH P-256 + HKDF-SHA-256 + AES-128-GCM)
+   를 모두 Web Crypto(crypto.subtle)로 직접 한다.
+     - env.VAPID_PUBLIC_KEY  : base64url 65바이트 비압축 P-256 공개키(0x04 || X || Y)
+     - env.VAPID_PRIVATE_KEY : base64url 32바이트 d (PKCS8 도 허용)
+     - env.VAPID_SUBJECT     : 선택. 기본 mailto:... (push 서비스가 요구)
+   ------------------------------------------------------------------------- */
+
+const VAPID_DEFAULT_SUBJECT = 'mailto:noreply@ai-team-room.pages.dev';
+const PUSH_TTL_SECONDS = 60 * 60 * 24;
+const PUSH_RECORD_SIZE = 4096;
+const B64U_TABLE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+function pushConfigured(env) {
+  return !!(env && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+}
+
+function b64uEncode(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input || []);
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += B64U_TABLE[b0 >> 2];
+    out += B64U_TABLE[((b0 & 3) << 4) | (b1 >> 4)];
+    if (i + 1 < bytes.length) out += B64U_TABLE[((b1 & 15) << 2) | (b2 >> 6)];
+    if (i + 2 < bytes.length) out += B64U_TABLE[b2 & 63];
+  }
+  return out;
+}
+
+function b64uDecode(str) {
+  const s = String(str == null ? '' : str).trim().replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const out = [];
+  let bits = 0;
+  let value = 0;
+  for (let i = 0; i < s.length; i++) {
+    const idx = B64U_TABLE.indexOf(s[i]);
+    if (idx === -1) continue;
+    value = (value << 6) | idx;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >> bits) & 0xff);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function utf8Bytes(s) {
+  return new TextEncoder().encode(String(s));
+}
+
+function joinBytes() {
+  let total = 0;
+  const list = [];
+  for (let i = 0; i < arguments.length; i++) {
+    const a = arguments[i];
+    if (!a || !a.length) continue;
+    list.push(a);
+    total += a.length;
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const a of list) {
+    out.set(a, at);
+    at += a.length;
+  }
+  return out;
+}
+
+// base64url·PEM 어느 쪽으로 넣어도 VAPID 개인키를 ECDSA 서명키로 읽는다.
+let vapidKeyCache = { source: '', promise: null };
+function vapidSigningKey(env) {
+  const source = String(env.VAPID_PRIVATE_KEY || '') + '|' + String(env.VAPID_PUBLIC_KEY || '');
+  if (vapidKeyCache.source === source && vapidKeyCache.promise) return vapidKeyCache.promise;
+  const promise = (async () => {
+    const pub = b64uDecode(env.VAPID_PUBLIC_KEY);
+    let priv = b64uDecode(env.VAPID_PRIVATE_KEY);
+    if (!priv.length && String(env.VAPID_PRIVATE_KEY).indexOf('-----BEGIN') === 0) {
+      // PEM(PKCS8) 문자열이 그대로 들어온 경우
+      const body = String(env.VAPID_PRIVATE_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+      priv = b64uDecode(body);
+    }
+    if (priv.length === 32 && pub.length === 65) {
+      const jwk = {
+        kty: 'EC',
+        crv: 'P-256',
+        d: b64uEncode(priv),
+        x: b64uEncode(pub.slice(1, 33)),
+        y: b64uEncode(pub.slice(33, 65)),
+        ext: true,
+      };
+      return crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    }
+    return crypto.subtle.importKey('pkcs8', priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  })();
+  vapidKeyCache = { source, promise };
+  promise.catch(function () { vapidKeyCache = { source: '', promise: null }; });
+  return promise;
+}
+
+// VAPID: Authorization: vapid t=<ES256 JWT>, k=<base64url 공개키>
+async function vapidAuthorization(env, endpoint) {
+  const key = await vapidSigningKey(env);
+  const header = b64uEncode(utf8Bytes(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const payload = b64uEncode(
+    utf8Bytes(
+      JSON.stringify({
+        aud: new URL(endpoint).origin,
+        exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
+        sub: env.VAPID_SUBJECT || VAPID_DEFAULT_SUBJECT,
+      })
+    )
+  );
+  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, utf8Bytes(header + '.' + payload));
+  return 'vapid t=' + header + '.' + payload + '.' + b64uEncode(new Uint8Array(signature)) + ', k=' + env.VAPID_PUBLIC_KEY;
+}
+
+function rawPointJwk(point) {
+  return { kty: 'EC', crv: 'P-256', x: b64uEncode(point.slice(1, 33)), y: b64uEncode(point.slice(33, 65)), ext: true };
+}
+
+// RFC 8291(aes128gcm) 본문 만들기: salt(16) | rs(4) | idlen(1) | as_public(65) | ciphertext
+async function encryptPushPayload(p256dh, authSecret, plaintext) {
+  const uaPublic = b64uDecode(p256dh);
+  const auth = b64uDecode(authSecret);
+  if (uaPublic.length !== 65) throw new Error('p256dh 는 65바이트 P-256 공개키여야 합니다.');
+  if (!auth.length) throw new Error('auth 가 필요합니다.');
+
+  const uaKey = await crypto.subtle.importKey('jwk', rawPointJwk(uaPublic), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const asKeys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', asKeys.publicKey));
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, asKeys.privateKey, 256));
+
+  // IKM = HKDF-Extract(auth_secret, ecdh_secret) → PRK = HKDF-Expand(IKM, "WebPush: info" || 0 || ua || as)
+  const keyInfo = joinBytes(utf8Bytes('WebPush: info'), new Uint8Array([0]), uaPublic, asPublic);
+  const ecdhKey = await crypto.subtle.importKey('raw', ecdhSecret, 'HKDF', false, ['deriveBits']);
+  const prk = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: auth, info: keyInfo }, ecdhKey, 256)
+  );
+
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const prkKey = await crypto.subtle.importKey('raw', prk, 'HKDF', false, ['deriveBits']);
+  const cek = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: salt, info: joinBytes(utf8Bytes('Content-Encoding: aes128gcm'), new Uint8Array([0])) },
+      prkKey,
+      128
+    )
+  );
+  const nonce = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: salt, info: joinBytes(utf8Bytes('Content-Encoding: nonce'), new Uint8Array([0])) },
+      prkKey,
+      96
+    )
+  );
+
+  const aesKey = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  // 마지막 레코드 표시 0x02 를 한 바이트 덧붙인다(RFC 8291 §4).
+  const plain = joinBytes(utf8Bytes(String(plaintext)), new Uint8Array([2]));
+  const cipher = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, plain)
+  );
+
+  const rs = new Uint8Array([(PUSH_RECORD_SIZE >>> 24) & 255, (PUSH_RECORD_SIZE >>> 16) & 255, (PUSH_RECORD_SIZE >>> 8) & 255, PUSH_RECORD_SIZE & 255]);
+  return joinBytes(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
+}
+
+// 구독 하나로 푸시 한 통. 404/410 은 만료된 구독이라 지운다.
+async function sendPushTo(env, subscription, payload) {
+  const endpoint = String(subscription && subscription.endpoint ? subscription.endpoint : '');
+  if (!endpoint) return { ok: false, status: 0, error: 'endpoint 가 없습니다.' };
+  try {
+    const body = await encryptPushPayload(subscription.p256dh, subscription.auth, JSON.stringify(payload || {}));
+    const auth = await vapidAuthorization(env, endpoint);
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        authorization: auth,
+        'content-encoding': 'aes128gcm',
+        'content-type': 'application/octet-stream',
+        ttl: String(PUSH_TTL_SECONDS),
+        urgency: 'high',
+      },
+      body: body,
+    });
+    const status = Number(res && res.status) || 0;
+    const out = { ok: status >= 200 && status < 300, status: status };
+    if (status === 404 || status === 410) {
+      out.stale = true;
+      try {
+        await env.DB.prepare('delete from push_subscriptions where endpoint = ?').bind(endpoint).run();
+      } catch (e) {
+        /* 만료 구독 정리는 실패해도 푸시 자체를 막지 않는다 */
+      }
+    }
+    return out;
+  } catch (err) {
+    return { ok: false, status: 0, error: String(err && err.message ? err.message : err) };
+  }
+}
+
+async function listPushSubscriptions(env, subscriber) {
+  try {
+    const res = subscriber
+      ? await env.DB.prepare('select endpoint, p256dh, auth, subscriber from push_subscriptions where subscriber = ?').bind(subscriber).all()
+      : await env.DB.prepare('select endpoint, p256dh, auth, subscriber from push_subscriptions').all();
+    return res.results || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 한 사람의 모든 방 안 읽은 글 수(내가 쓴 글 제외) — 알림 배지 숫자.
+async function unreadTotalFor(env, reader) {
+  const who = canonical(reader);
+  if (!who) return 0;
+  try {
+    const row = await env.DB.prepare(
+      `select sum(case when m.id > coalesce(rr.last_read_id, 0) and m.sender <> ? then 1 else 0 end) as unread
+         from messages m
+         left join room_reads rr on rr.agent = ? and rr.room_slug = m.room_slug`
+    )
+      .bind(who, who)
+      .first();
+    return row ? Number(row.unread) || 0 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function pushPreview(content, attachment) {
+  const text = String(content == null ? '' : content).replace(/\s+/g, ' ').trim();
+  const name = attachment && attachment.filename ? String(attachment.filename) : '';
+  if (!text && name) return '📎 ' + name;
+  if (!text) return '새 메시지가 도착했습니다.';
+  const label = name ? '📎 ' + name + ' · ' : '';
+  return label + (text.length > 90 ? text.slice(0, 90) + '…' : text);
+}
+
+// 새 글이 올라오면 '글쓴 사람이 아닌' 구독자에게 푸시. 각자 기준 안 읽은 수를 함께 보낸다.
+async function pushNewMessage(env, info) {
+  if (!pushConfigured(env) || !env.DB) return { sent: 0, failed: 0 };
+  const sender = canonical(info.sender);
+  const subs = (await listPushSubscriptions(env)).filter(function (s) {
+    return canonical(s.subscriber) !== sender;
+  });
+  let sent = 0;
+  let failed = 0;
+  for (const s of subs) {
+    const who = canonical(s.subscriber) || '승하';
+    const unreadCount = await unreadTotalFor(env, who);
+    const out = await sendPushTo(env, s, {
+      title: sender + ' · #' + (info.roomName || info.room),
+      body: pushPreview(info.content, info.attachment),
+      room: info.room,
+      url: '/?room=' + encodeURIComponent(info.room),
+      unreadCount: unreadCount,
+    });
+    if (out.ok) sent += 1;
+    else failed += 1;
+  }
+  return { sent: sent, failed: failed };
+}
+
+// 응답을 붙잡지 않고 뒤에서 보낸다(ctx.waitUntil). 없으면 흘려보낸다.
+function inBackground(ctx, promise) {
+  const p = Promise.resolve(promise).catch(function () {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    try {
+      ctx.waitUntil(p);
+      return p;
+    } catch (e) {
+      /* waitUntil 이 거절하면 그냥 흘려보낸다 */
+    }
+  }
+  return p;
+}
+
 /* ---------- API ---------- */
 
 /* 방 목록의 '내 읽음 위치' 기준 인물.
@@ -1070,7 +1438,7 @@ function roomReader(request, url, principal) {
   return principal && principal.kind === 'legacy' ? '승하' : '';
 }
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const method = request.method.toUpperCase();
 
@@ -1134,6 +1502,10 @@ async function handleApi(request, env, url) {
           { method: 'GET', path: '/api/agents', note: '참여자 목록 + 마지막 활동 시각' },
           { method: 'POST', path: '/api/rooms/:slug/messages/:id/react', body: { emoji: '👍' }, note: '리액션 토글(1인 1메시지 1개)' },
           { method: 'POST', path: '/api/rooms/:slug/read', body: { last_read_id: 42 }, note: '방별 읽음 위치 기록' },
+          { method: 'GET', path: '/api/push/vapid-public-key', note: '웹 푸시 사용 가능 여부 + 공개키' },
+          { method: 'POST', path: '/api/push/subscribe', body: { subscription: { endpoint: 'https://...', keys: { p256dh: '...', auth: '...' } } }, note: '알림 구독 저장(같은 endpoint 는 갱신)' },
+          { method: 'POST', path: '/api/push/unsubscribe', body: { endpoint: 'https://...' }, note: '알림 구독 삭제' },
+          { method: 'POST', path: '/api/push/test', body: { endpoint: 'https://... (선택)' }, note: '테스트 알림 보내기' },
           { method: 'GET', path: '/api/me', note: '내 토큰 주인 확인' },
           { method: 'POST', path: '/mcp', note: 'MCP (JSON-RPC 2.0, 개인 토큰 필요)' },
           { method: 'GET', path: '/api/health', note: '상태 확인(인증 불필요)' },
@@ -1143,6 +1515,128 @@ async function handleApi(request, env, url) {
       });
     }
     return text(docsText(env, url));
+  }
+
+  if (parts[1] === 'push') {
+    const action = parts[2] || '';
+
+    /* 브라우저가 알림을 켜도 되는지 먼저 묻는 곳 — 키가 없으면 enabled:false */
+    if (action === 'vapid-public-key' && method === 'GET') {
+      const enabled = pushConfigured(env);
+      return json({ ok: true, enabled: enabled, publicKey: enabled ? env.VAPID_PUBLIC_KEY : null });
+    }
+
+    /* 이 사람이 지금 몇 개의 기기로 알림을 받고 있는지 */
+    if (action === 'status' && method === 'GET') {
+      const who = principal.agent || roomReader(request, url, principal) || '승하';
+      const mine = await listPushSubscriptions(env, who);
+      const all = await listPushSubscriptions(env, null);
+      return json({ ok: true, enabled: pushConfigured(env), subscriber: who, mine: mine.length, total: all.length });
+    }
+
+    if (action === 'subscribe') {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {
+        return json({ ok: false, error: 'invalid_json', message: 'JSON 본문이 필요합니다.' }, 400);
+      }
+      if (method === 'DELETE') {
+        const endpoint = String((body && body.endpoint) || url.searchParams.get('endpoint') || '').trim();
+        if (!endpoint) return json({ ok: false, error: 'invalid_request', message: 'endpoint 가 필요합니다.' }, 400);
+        await env.DB.prepare('delete from push_subscriptions where endpoint = ?').bind(endpoint).run();
+        return json({ ok: true, removed: true });
+      }
+      if (method === 'POST' || method === 'PUT') {
+        const sub = (body && (body.subscription || body)) || {};
+        const endpoint = String(sub.endpoint || '').trim();
+        const keys = (sub && sub.keys) || {};
+        const p256dh = String(keys.p256dh || '').trim();
+        const auth = String(keys.auth || '').trim();
+        if (!/^https:\/\//.test(endpoint)) {
+          return json({ ok: false, error: 'invalid_request', message: 'https:// 로 시작하는 endpoint 가 필요합니다.' }, 400);
+        }
+        if (!p256dh || !auth) {
+          return json({ ok: false, error: 'invalid_request', message: 'keys.p256dh · keys.auth 가 필요합니다.' }, 400);
+        }
+        if (endpoint.length > 900) {
+          return json({ ok: false, error: 'invalid_request', message: 'endpoint 가 너무 깁니다.' }, 400);
+        }
+        // 개인 토큰은 주인 이름으로 고정, 공용 키는 body.subscriber(없으면 승하).
+        const who = principal.agent || canonical(body.subscriber) || roomReader(request, url, principal) || '승하';
+        await ensureAuthTables(env);
+        await env.DB.prepare(
+          `insert into push_subscriptions (endpoint, p256dh, auth, subscriber)
+           values (?, ?, ?, ?)
+           on conflict(endpoint) do update set
+             p256dh = excluded.p256dh,
+             auth = excluded.auth,
+             subscriber = excluded.subscriber`
+        )
+          .bind(endpoint, p256dh, auth, who)
+          .run();
+        return json({ ok: true, subscriber: who });
+      }
+      return json({ ok: false, error: 'method_not_allowed' }, 405);
+    }
+
+    if (action === 'unsubscribe' && method === 'POST') {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {
+        body = {};
+      }
+      const endpoint = String((body && body.endpoint) || url.searchParams.get('endpoint') || '').trim();
+      if (!endpoint) return json({ ok: false, error: 'invalid_request', message: 'endpoint 가 필요합니다.' }, 400);
+      await env.DB.prepare('delete from push_subscriptions where endpoint = ?').bind(endpoint).run();
+      return json({ ok: true, removed: true });
+    }
+
+    /* 알림 테스트 발송: body.endpoint 가 있으면 그 구독 하나, 없으면 전부 */
+    if (action === 'test' && method === 'POST') {
+      if (!pushConfigured(env)) {
+        return json(
+          {
+            ok: false,
+            error: 'push_disabled',
+            message: 'VAPID 키가 없어 알림을 보낼 수 없습니다. Cloudflare 환경변수에 VAPID_PUBLIC_KEY · VAPID_PRIVATE_KEY 를 넣어 주세요.',
+          },
+          400
+        );
+      }
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {
+        body = {};
+      }
+      const only = String((body && body.endpoint) || '').trim();
+      const subs = (await listPushSubscriptions(env, null)).filter(function (s) {
+        return !only || s.endpoint === only;
+      });
+      let sent = 0;
+      let failed = 0;
+      const errors = [];
+      for (const s of subs) {
+        const unreadCount = await unreadTotalFor(env, canonical(s.subscriber) || '승하');
+        const out = await sendPushTo(env, s, {
+          title: '🔔 알림 테스트 · AI 팀 회의실',
+          body: '알림이 잘 도착했어요. 이 글은 테스트입니다.',
+          room: 'general',
+          unreadCount: unreadCount,
+          test: true,
+        });
+        if (out.ok) sent += 1;
+        else {
+          failed += 1;
+          errors.push({ endpoint: s.endpoint.slice(0, 80), status: out.status, error: out.error || '' });
+        }
+      }
+      return json({ ok: true, total: subs.length, sent: sent, failed: failed, errors: errors });
+    }
+
+    return json({ ok: false, error: 'not_found', message: '알 수 없는 push 경로입니다.' }, 404);
   }
 
   if (parts[1] === 'agents' && method === 'GET') {
@@ -1233,6 +1727,17 @@ async function handleApi(request, env, url) {
       if (out.error) return json({ ok: false, error: 'invalid_request', message: out.error }, out.status || 400);
       /* 2초 안에 똑같은 글이 이미 저장되어 있으면 저장하지 않고 그 글을 그대로 돌려준다. */
       if (out.deduplicated) return json({ ok: true, deduplicated: true, room, message: out.message }, 200);
+      /* 새 글 → 글쓴 사람이 아닌 구독자에게 알림(응답은 기다리지 않는다) */
+      inBackground(
+        ctx,
+        pushNewMessage(env, {
+          room: slug,
+          roomName: room.name || slug,
+          sender: out.message.sender,
+          content: out.message.content,
+          attachment: out.message.attachment,
+        })
+      );
       return json({ ok: true, room, message: out.message }, 201);
     }
 
@@ -1294,19 +1799,19 @@ async function handleApi(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/mcp' || url.pathname === '/mcp/') {
       try {
-        return await handleMcp(request, env, url);
+        return await handleMcp(request, env, url, ctx);
       } catch (err) {
         return json(rpcError(null, -32603, '서버 오류: ' + String(err && err.message ? err.message : err)), 500);
       }
     }
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       try {
-        return await handleApi(request, env, url);
+        return await handleApi(request, env, url, ctx);
       } catch (err) {
         return json(
           { ok: false, error: 'server_error', message: String(err && err.message ? err.message : err) },

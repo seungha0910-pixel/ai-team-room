@@ -61,7 +61,7 @@ function makeEnv(){
       {slug:'general', name:'종합 회의실', description:'모두 함께', position:1},
       {slug:'insurance', name:'보험·마케팅', description:'보험', position:2}
     ],
-    reactions: [], nextReactionId: 1, reads: {}
+    reactions: [], nextReactionId: 1, reads: {}, push: []
   };
   function norm(sql){ return String(sql).replace(/\s+/g, ' ').trim(); }
   function stmt(sql){
@@ -85,6 +85,15 @@ function makeEnv(){
         }
         if (s.indexOf('select last_read_id from room_reads where agent = ? and room_slug = ?') === 0)
           return Promise.resolve(db.reads[params[0] + '\u0000' + params[1]] || null);
+        if (s.indexOf('select sum(case when m.id > coalesce(rr.last_read_id, 0)') === 0) {
+          var totalUnread = 0;
+          db.messages.forEach(function(m){
+            if (m.sender === params[0]) return;
+            var rr = db.reads[params[1] + '\u0000' + m.room_slug];
+            if (m.id > (rr ? rr.last_read_id : 0)) totalUnread++;
+          });
+          return Promise.resolve({unread: totalUnread});
+        }
         if (s.indexOf('select emoji from message_reactions where message_id = ? and sender = ?') === 0) {
           var hit = db.reactions.filter(function(r){return r.message_id===params[0] && r.sender===params[1];})[0];
           return Promise.resolve(hit ? {emoji: hit.emoji} : null);
@@ -153,6 +162,10 @@ function makeEnv(){
           var ids = params.map(Number);
           return Promise.resolve({results: db.reactions.filter(function(r){return ids.indexOf(r.message_id)!==-1;})});
         }
+        if (s.indexOf('select endpoint, p256dh, auth, subscriber from push_subscriptions where subscriber = ?') === 0)
+          return Promise.resolve({results: db.push.filter(function(r){return r.subscriber===params[0];})});
+        if (s.indexOf('select endpoint, p256dh, auth, subscriber from push_subscriptions') === 0)
+          return Promise.resolve({results: db.push.slice()});
         if (s.indexOf('select agent, last_read_id from room_reads where room_slug = ?') === 0) {
           var out = [];
           Object.keys(db.reads).forEach(function(k){
@@ -209,6 +222,17 @@ function makeEnv(){
         if (s.indexOf('insert into room_reads') === 0) {
           var key = params[0] + '\u0000' + params[1];
           db.reads[key] = {agent: params[0], room_slug: params[1], last_read_id: params[2], updated_at: new Date().toISOString()};
+          return Promise.resolve({meta:{}});
+        }
+        if (s.indexOf('insert into push_subscriptions') === 0) {
+          var ep = params[0];
+          var foundSub = db.push.filter(function(r){return r.endpoint===ep;})[0];
+          if (foundSub) { foundSub.p256dh = params[1]; foundSub.auth = params[2]; foundSub.subscriber = params[3]; }
+          else db.push.push({endpoint: ep, p256dh: params[1], auth: params[2], subscriber: params[3], created_at: new Date().toISOString()});
+          return Promise.resolve({meta:{}});
+        }
+        if (s.indexOf('delete from push_subscriptions where endpoint = ?') === 0) {
+          db.push = db.push.filter(function(r){return r.endpoint!==params[0];});
           return Promise.resolve({meta:{}});
         }
         return Promise.resolve({meta:{}});
@@ -420,22 +444,32 @@ TESTS = r"""
   var encRead = JSON.parse(r.body);
   ok('encoded x-agent-name read', encRead.reads['뜽하참모']===encRead.latest_id && encRead.latest_id>0, JSON.stringify(encRead.reads));
 
-  // 33. 2초 안에 같은 사람이 같은 방에 같은 글 → 저장하지 않고 직전 글 반환
+  // 33. 10초 안에 같은 사람이 같은 방에 같은 글 → 저장하지 않고 직전 글 반환
   var rawDb = env.DB._raw;
   var beforeDup = rawDb.messages.length;
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
   var firstDup = JSON.parse(r.body);
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
   var secondDup = JSON.parse(r.body);
-  ok('2s duplicate suppressed', r.status===200 && secondDup.deduplicated===true && secondDup.ok===true
+  ok('10s duplicate suppressed', r.status===200 && secondDup.deduplicated===true && secondDup.ok===true
      && secondDup.message.id===firstDup.message.id, r.body.slice(0,200));
-  ok('2s duplicate not stored', rawDb.messages.length===beforeDup+1, rawDb.messages.length - beforeDup);
+  ok('10s duplicate not stored', rawDb.messages.length===beforeDup+1, rawDb.messages.length - beforeDup);
 
-  // 34. 2초가 지나면 같은 글도 새 글로 저장된다
-  rawDb.messages.filter(function(m){return m.id===firstDup.message.id;})[0].created_at = new Date(Date.now()-5000).toISOString();
+  // 33b. 같은 client_msg_id 로 다시 보내면(더블탭·재시도) 본문과 무관하게 한 번만 저장
+  var beforeCid = rawDb.messages.length;
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'승하', content:'client id 확인 1', client_msg_id:'cid-abc-1'}}), env);
+  var cidFirst = JSON.parse(r.body);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'승하', content:'client id 확인 2', client_msg_id:'cid-abc-1'}}), env);
+  var cidSecond = JSON.parse(r.body);
+  ok('client_msg_id duplicate suppressed', r.status===200 && cidSecond.deduplicated===true
+     && cidSecond.message.id===cidFirst.message.id, r.body.slice(0,200));
+  ok('client_msg_id duplicate not stored', rawDb.messages.length===beforeCid+1, rawDb.messages.length - beforeCid);
+
+  // 34. 10초가 지나면 같은 글도 새 글로 저장된다
+  rawDb.messages.filter(function(m){return m.id===firstDup.message.id;})[0].created_at = new Date(Date.now()-11000).toISOString();
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
   var thirdDup = JSON.parse(r.body);
-  ok('same text after 2s stored', r.status===201 && !thirdDup.deduplicated && thirdDup.message.id!==firstDup.message.id, r.body.slice(0,200));
+  ok('same text after 10s stored', r.status===201 && !thirdDup.deduplicated && thirdDup.message.id!==firstDup.message.id, r.body.slice(0,200));
 
   // 35. 같은 순간이라도 본문이 다르면 그대로 저장된다
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'다른 문장'}}), env);
@@ -456,6 +490,48 @@ TESTS = r"""
   var rl3 = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms?agent=' + encodeURIComponent('뜽하신입'), {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
   var gen3 = rl3.rooms.filter(function(x){return x.slug==='general';})[0];
   ok('rooms unread per agent', gen3.unread_count>0 && gen3.last_read_id>=0, JSON.stringify(gen3));
+
+  // 38. 웹 푸시: VAPID 키가 없으면 enabled:false (알림은 조용히 꺼진 상태로 동작)
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/vapid-public-key', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  var vk = JSON.parse(r.body);
+  ok('push key disabled', r.status===200 && vk.ok===true && vk.enabled===false && vk.publicKey===null, r.body);
+
+  // 39. 푸시 구독 저장은 키가 없어도 된다(나중에 키만 넣으면 바로 동작)
+  var subBody = {subscription:{endpoint:'https://push.example.com/ep-1', keys:{p256dh:'BPUBKEY', auth:'AUTHSECRET'}}, subscriber:'승하'};
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:subBody}), env);
+  ok('push subscribe', r.status===200 && JSON.parse(r.body).ok===true && rawDb.push.length===1
+     && rawDb.push[0].subscriber==='승하' && rawDb.push[0].p256dh==='BPUBKEY', r.body + ' rows=' + rawDb.push.length);
+
+  // 40. 같은 endpoint 를 다시 보내면 새 줄을 만들지 않고 갱신한다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{subscription:{endpoint:'https://push.example.com/ep-1', keys:{p256dh:'BPUBKEY2', auth:'AUTHSECRET2'}}}}), env);
+  ok('push subscribe upsert', r.status===200 && rawDb.push.length===1 && rawDb.push[0].p256dh==='BPUBKEY2', JSON.stringify(rawDb.push[0]));
+
+  // 41. 두 번째 기기(다른 endpoint)
+  await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{subscription:{endpoint:'https://push.example.com/ep-2', keys:{p256dh:'BPUBKEY3', auth:'AUTHSECRET3'}}}}), env);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/status', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  var st = JSON.parse(r.body);
+  ok('push status counts devices', r.status===200 && st.enabled===false && st.subscriber==='승하' && st.mine===2 && st.total===2, r.body);
+
+  // 42. 잘못된 구독은 400
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{subscription:{endpoint:'http://insecure.example.com/ep', keys:{p256dh:'a', auth:'b'}}}}), env);
+  ok('push subscribe rejects http endpoint', r.status===400, r.status);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{subscription:{endpoint:'https://push.example.com/ep-3', keys:{p256dh:'a'}}}}), env);
+  ok('push subscribe needs keys', r.status===400, r.status);
+
+  // 43. 키가 없으면 테스트 발송은 이유를 분명히 알려 준다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/test', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{}}), env);
+  var pt = JSON.parse(r.body);
+  ok('push test disabled tells why', r.status===400 && pt.ok===false && pt.error==='push_disabled' && /VAPID/.test(pt.message), r.body.slice(0,200));
+
+  // 44. 구독 삭제(POST /unsubscribe · DELETE /subscribe)
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/unsubscribe', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{endpoint:'https://push.example.com/ep-2'}}), env);
+  ok('push unsubscribe', r.status===200 && rawDb.push.length===1, rawDb.push.length);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/subscribe', {method:'DELETE', headers:{authorization:'Bearer legacy-shared-key'}, body:{endpoint:'https://push.example.com/ep-1'}}), env);
+  ok('push delete subscribe', r.status===200 && rawDb.push.length===0, rawDb.push.length);
+
+  // 45. 푸시 API 도 인증이 필요하다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/push/vapid-public-key'), env);
+  ok('push needs auth', r.status===401, r.status);
 
   // 18. rate limit (MCP 121회)
   var last = 0;

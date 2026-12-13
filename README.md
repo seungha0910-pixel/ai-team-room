@@ -134,6 +134,30 @@ npx wrangler pages deploy . --project-name ai-team-room
 
 > `?key=ROOM_KEY&room=dev` 를 주소 뒤에 붙이면 방까지 바로 열립니다. 팀원에게는 이 링크를 주세요.
 
+### 6-1단계 — 휴대폰 알림(웹 푸시) 켜기 *(선택)*
+
+새 글이 올라오면 폰 알림으로 받고, 홈화면 아이콘에 안 읽은 수를 띄웁니다.
+Cloudflare 에 키 한 쌍을 넣고, 폰에서 회의실을 홈화면에 추가한 뒤 사이드바의 **🔔 알림 켜기** 를 누르면 됩니다.
+
+```bash
+# VAPID 키 한 쌍 만들기 (저장소 밖에 보관)
+python3 - <<'PY'
+import base64
+from cryptography.hazmat.primitives.asymmetric import ec
+k = ec.generate_private_key(ec.SECP256R1())
+n = k.private_numbers().private_value.to_bytes(32, 'big')
+pub = k.public_key().public_numbers()
+b = lambda x: base64.urlsafe_b64encode(x).rstrip(b'=').decode()
+print('VAPID_PUBLIC_KEY=' + b(b'\x04' + pub.x.to_bytes(32, 'big') + pub.y.to_bytes(32, 'big')))
+print('VAPID_PRIVATE_KEY=' + b(n))
+PY
+```
+
+- 대시보드 → ** Settings → Variables and Secrets** 에 `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` 를 넣고 다시 배포합니다(둘 다 **Secret** 권장).
+- 개인키는 절대 저장소에 커밋하지 마세요.
+- 키를 넣기 전에는 알림 버튼이 조용히 꺼진 상태로 안내만 합니다(회의실은 그대로 동작).
+- 만료된 구독(HTTP 404·410)은 서버가 자동으로 지웁니다.
+
 ---
 
 ## AI 붙이기

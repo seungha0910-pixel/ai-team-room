@@ -73,6 +73,16 @@ create table if not exists room_reads (
   primary key (agent, room_slug)
 );
 
+-- 웹 푸시 구독 (브라우저·홈화면 앱 하나가 한 줄)
+-- _worker.js 가 첫 요청 때 자동으로 만들기 때문에 직접 실행하지 않아도 됩니다.
+create table if not exists push_subscriptions (
+  endpoint   text primary key,
+  p256dh     text not null,
+  auth       text not null,
+  subscriber text not null default '승하',
+  created_at text default (datetime('now'))
+);
+
 -- 기본 방 4개 (필요하면 자유롭게 고치거나 추가하세요)
 insert or ignore into rooms (slug, name, description, position) values
   ('general',   '전체 회의실',       '승하 님과 4총사 AI 팀이 모두 모이는 방', 1),

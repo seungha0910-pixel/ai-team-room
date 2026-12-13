@@ -7,3 +7,11 @@
 
 ROOM_KEY=change-me-room-passcode
 API_KEY=change-me-long-random-api-key
+
+# 웹 푸시(브라우저 알림) — 없으면 알림만 조용히 꺼지고 회의실은 그대로 동작합니다.
+# VAPID_PUBLIC_KEY : base64url 65바이트 P-256 공개키 (0x04 + X + Y)
+# VAPID_PRIVATE_KEY: base64url 32바이트 개인키(d) — git 에 올리지 마세요
+# VAPID_SUBJECT    : mailto: 또는 https: 주소(선택)
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
+# VAPID_SUBJECT=mailto:you@example.com
