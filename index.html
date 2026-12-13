@@ -548,6 +548,7 @@
   }
   .odeskpin .dpav{font-size:13.5px;line-height:1.1}
   .odeskpin .dpname{font-size:11px;font-weight:800;letter-spacing:-.02em}
+  .odeskpin .dpshort{display:none}
   .odeskpin .dpstate{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:600;color:var(--muted)}
   .odeskpin .dpstate.idle{color:var(--faint);font-weight:500}
   .dpdot{width:5px;height:5px;border-radius:50%;background:#94a3b8;flex:0 0 auto}
@@ -659,18 +660,54 @@
     .office header button.office-tab{height:24px;padding:0 8px;font-size:10.5px}
     .office header .office-clock{display:none}
     .office-body{padding:12px 12px 14px;gap:14px}
-    .office-body.mapmode{padding:0;gap:0}
-    .omap{width:680px;min-width:680px;max-width:none}
-    .opin{min-height:34px;padding:7px 11px;font-size:12px}
-    .opin.odeskpin{min-width:84px;padding:6px 9px 7px}
-    .odeskpin .dpname{font-size:11.5px}
-    .odeskpin .dpstate{font-size:10px}
-    .odeskpop{width:min(248px,calc(100vw - 40px))}
-    .omap-hint{padding:7px 12px;font-size:10px}
+    /* 입체 맵: 폰에서도 가로 스크롤 없이 도면 전체가 한눈에 들어오도록 폭에 맞춥니다. */
+    .office-body.mapmode{padding:0;gap:0;justify-content:center}
+    .omap-scroll{overflow-x:hidden}
+    .omap{width:100%;min-width:0;max-width:none}
+    .opin{min-height:0;padding:3px 6px;font-size:10px;gap:3px;line-height:1.15;box-shadow:0 2px 6px rgba(16,24,40,.16),0 1px 1px rgba(16,24,40,.07)}
+    .opin .pih{font-size:9.5px}
+    .opin .pitag{font-size:8px;padding:1px 3px;border-radius:4px}
+    .opin .pcnt{top:-5px;right:-5px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;font-size:8.5px}
+    .opin:hover,.opin:focus-visible{transform:translate(-50%,-50%)}
+    .opin.odeskpin{flex-direction:row;gap:3px;min-width:0;padding:2px 5px;border-radius:8px}
+    .opin.odeskpin:after{display:none}
+    .odeskpin .dpav{font-size:9.5px}
+    .odeskpin .dpname{display:none}
+    .odeskpin .dpshort{display:inline;font-size:9.5px;font-weight:800;letter-spacing:-.02em}
+    .odeskpin .dpstate{display:none}
+    .omap-hint{padding:6px 10px;font-size:9.5px}
+    /* 핀을 누르면 뜨는 활동 카드: 폰에서는 읽기 편한 하단 시트로 큼직하게 띄웁니다. */
+    .odeskpop.sheet{
+      position:absolute;left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;
+      padding:16px 16px calc(14px + env(safe-area-inset-bottom));
+      transform:none;border-radius:16px;border-bottom:0;
+      box-shadow:0 -14px 40px rgba(16,24,40,.26),0 -1px 0 rgba(16,24,40,.06);
+    }
+    .odeskpop.sheet:after{display:none}
+    .odeskpop.sheet .px{top:7px;right:7px;width:30px;height:30px;font-size:18px}
+    .odeskpop.sheet .pwho{gap:11px;padding-right:26px}
+    .odeskpop.sheet .pav{width:40px;height:40px;font-size:20px}
+    .odeskpop.sheet .pwho b{font-size:15.5px}
+    .odeskpop.sheet .pwho small{font-size:12px}
+    .odeskpop.sheet .pmeta{margin-top:10px;font-size:13px;line-height:1.6}
+    .odeskpop.sheet .pmeta b{font-size:13px}
+    .odeskpop.sheet .pacts{gap:8px;margin-top:12px}
+    .odeskpop.sheet .pacts button{height:40px;font-size:13.5px;border-radius:11px}
     .oroomgrid{grid-template-columns:1fr}
     .oroom{min-height:0}
     .odeskgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
     .bossrow .go{font-size:11px}
+  }
+  @media (max-width:380px){
+    /* 아주 좁은 폰: ‘지금 여기’ 글자를 빼도 핑크 테두리로 현재 방이 보입니다(핀 겹침 방지). */
+    .opin .pitag{display:none}
+  }
+  @media (max-width:360px){
+    .opin{padding:2px 5px;font-size:9px}
+    .opin .pih{font-size:9px}
+    .opin .pcnt{top:-4px;right:-4px;min-width:12px;height:12px;font-size:8px;padding:0 2px}
+    .opin.odeskpin{padding:1px 4px;gap:2px}
+    .odeskpin .dpav,.odeskpin .dpshort{font-size:9px}
   }
   @media (prefers-reduced-motion: reduce){
     *{animation-duration:.01ms !important;transition-duration:.01ms !important}
@@ -1252,6 +1289,10 @@
     '뜽하비서': {left:'42%', top:'75%'},
     '뜽하신입': {left:'56%', top:'75%'}
   };
+  /* 폰의 좁은 도면에서는 책상 핀을 '이모지 + 짧은 이름(참모·총괄·비서·신입)'으로 줄입니다. */
+  function shortName(name){ var s = String(name).replace(/^뜽하/, ''); return s || String(name); }
+  /* 폰(<=760px): 도면을 폭에 꽉 맞춰 그리고 활동 카드는 하단 시트로 띄웁니다. */
+  function officeNarrow(){ return !!(window.matchMedia && window.matchMedia('(max-width:760px)').matches); }
   function openOffice(){
     if (!elOffice) return;
     closeMembers();
@@ -1407,6 +1448,7 @@
         ' style="left:' + p.left + ';top:' + p.top + '" aria-label="' + esc(label) + '">' +
         '<span class="dpav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
         '<span class="dpname">' + esc(name) + '</span>' +
+        '<span class="dpshort" aria-hidden="true">' + esc(shortName(name)) + '</span>' +
         '<span class="dpstate' + (st.idle ? ' idle' : '') + '">' +
           '<span class="dpdot" style="background:' + esc(meta.color || '#94a3b8') + '" aria-hidden="true"></span>' +
           esc(st.text) +
@@ -1423,20 +1465,20 @@
           rooms + desks +
         '</div>' +
       '</div>' +
-      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span><span>가로로 밀어서 둘러보기</span></div>';
+      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span></div>';
     if (state.officePop) openDeskPopover(state.officePop, null, true);
   }
 
   /* AI 책상 핀 팝오버: 실제 last_activity 만 표시하고, 버튼 두 개(@부르기 / 마지막 방 가기)를 둡니다. */
   function closeDeskPopover(){
     state.officePop = null;
-    var pop = elOfficeBody ? elOfficeBody.querySelector('.odeskpop') : null;
+    var pop = elOffice ? elOffice.querySelector('.odeskpop') : null;
     if (pop) pop.remove();
   }
   function openDeskPopover(name, pinEl, keepScroll){
     var map = elOfficeBody.querySelector('.omap');
     if (!map) return;
-    var prev = map.querySelector('.odeskpop');
+    var prev = elOffice.querySelector('.odeskpop');
     if (prev) prev.remove();
     var p = DESK_POS[name];
     if (!p) return;
@@ -1444,8 +1486,11 @@
     var m = agentByName(name) || {name:name, role:meta.role, emoji:meta.emoji};
     var st = pinState(m);
     var room = roomExists(m.last_room) ? roomLabel(m.last_room) : '';
-    map.insertAdjacentHTML('beforeend',
-      '<div class="odeskpop" role="dialog" aria-label="' + esc(name + ' 활동 카드') + '" data-pop-name="' + esc(name) + '" style="left:' + p.left + ';top:' + p.top + '">' +
+    var narrow = officeNarrow();
+    var host = narrow ? elOffice : map;
+    host.insertAdjacentHTML('beforeend',
+      '<div class="odeskpop' + (narrow ? ' sheet' : '') + '" role="dialog" aria-label="' + esc(name + ' 활동 카드') + '" data-pop-name="' + esc(name) + '"' +
+        (narrow ? '' : ' style="left:' + p.left + ';top:' + p.top + '"') + '>' +
         '<button type="button" class="px" data-pop-close aria-label="닫기">×</button>' +
         '<div class="pwho"><span class="pav" aria-hidden="true">' + esc(m.emoji || meta.emoji || '💬') + '</span>' +
           '<div><b>' + esc(name) + '</b><small>' + esc(m.role || meta.role || '') + '</small></div></div>' +
@@ -1460,7 +1505,7 @@
         '</div>' +
       '</div>');
     state.officePop = name;
-    if (keepScroll) return;
+    if (keepScroll || narrow) return;
     var pop = map.querySelector('.odeskpop');
     var sc = elOfficeBody.querySelector('.omap-scroll');
     if (pinEl && pop && sc){
@@ -1510,7 +1555,7 @@
   });
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' || !elOffice || elOffice.hidden) return;
-    if (elOfficeBody.querySelector('.odeskpop')){ closeDeskPopover(); return; }
+    if (elOffice.querySelector('.odeskpop')){ closeDeskPopover(); return; }
     closeOffice();
   });
   document.addEventListener('keydown', function(e){
