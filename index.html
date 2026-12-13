@@ -1720,6 +1720,16 @@
     if (state.officePop) openDeskPopover(state.officePop, null, true);
   }
 
+  /* 앱 바로 열기 링크. https 는 새 탭(target=_blank + noopener)으로,
+     hatch://·intent:// 같은 커스텀 스킴은 target 없이 두어야 안드로이드 PWA(WebAPK)에서
+     OS 가 앱을 바로 띄웁니다(새 탭을 거치면 실행이 막힘). */
+  function appLinkHtml(link){
+    var href = link.href;
+    var newTab = /^https?:/i.test(href);
+    return '<a class="popen" href="' + esc(href) + '"' +
+      (newTab ? ' target="_blank" rel="noopener"' : '') + '>' +
+      esc(link.label) + ' <span aria-hidden="true">↗</span></a>';
+  }
   /* AI 책상 핀 팝오버: 실제 last_activity 만 표시하고, 버튼 두 개(@부르기 / 마지막 방 가기)를 둡니다. */
   function closeDeskPopover(){
     state.officePop = null;
@@ -1757,8 +1767,7 @@
             : '<button type="button" disabled>이동할 방 없음</button>') +
         '</div>' +
         (APP_LINKS[name]
-          ? '<a class="popen" href="' + esc(APP_LINKS[name].href) + '" target="_blank" rel="noopener">' +
-              esc(APP_LINKS[name].label) + ' <span aria-hidden="true">↗</span></a>'
+          ? appLinkHtml(APP_LINKS[name])
           : '') +
       '</div>');
     state.officePop = name;
