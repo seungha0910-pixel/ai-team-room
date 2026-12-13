@@ -1817,13 +1817,32 @@
     var pvisit = t.closest('[data-pop-visit]');
     if (pvisit){ visitDesk(pvisit.getAttribute('data-pop-visit')); return; }
     /* 앱 바로 열기(.popen, 예: '뜽하 총괄 열기 ↗'): 누르면 그 방을 확인해 달라는
-       호출 문구를 클립보드에 먼저 담아 두고 안내 토스트를 띄웁니다.
-       막지 않으므로 링크는 원래대로 새 탭/외부 앱에서 열립니다(붙여넣기만 하면 됨). */
+       호출 문구를 클립보드에 먼저 담아 두고 안내 토스트를 띄운 뒤, 같은 탭 제스처 안에서
+       새 탭을 엽니다. 앵커 기본 동작에 맡기면 안드로이드 크롬·PWA에서 새 탭/외부 앱으로
+       포커스가 먼저 넘어가 비동기 클립보드 복사가 실패합니다. */
     var popen = t.closest('.popen');
     if (popen){
-      copyText('AI 회의실 #' + roomLabel(state.room) + ' 확인해 줘', function(ok){
-        toast(ok ? '문구가 복사됐어요! 열리면 붙여넣기만 하세요' : '복사가 안 됐어요 · 직접 복사해 주세요');
-      });
+      var popenHref = popen.href;
+      var popenHttp = /^https?:/i.test(popenHref);
+      /* https 는 아래에서 직접 새 탭을 열므로 기본 이동을 막고,
+         hatch://·intent:// 같은 커스텀 스킴은 안드로이드 PWA가 앱을 띄우도록 그대로 둡니다. */
+      if (popenHttp) e.preventDefault();
+      var copyTxt = 'AI 회의실 #' + roomLabel(state.room) + ' 확인해 줘';
+      var copied = fallbackCopy(copyTxt);
+      var copyOkMsg = '문구가 복사됐어요! 열리면 붙여넣기만 하세요';
+      toast(copied ? copyOkMsg : '복사가 안 됐어요 · 직접 복사해 주세요');
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(copyTxt).then(function(){
+          if (!copied) toast(copyOkMsg);
+        }, function(){});
+      }
+      if (popenHttp){
+        /* noopener 를 옵션으로 주면 window.open 이 항상 null 을 돌려줘 차단 여부를 알 수 없으므로,
+           먼저 열고 opener 만 끊습니다(새 탭과의 연결 고리 제거). */
+        var popenWin = window.open(popenHref, '_blank');
+        if (popenWin){ try { popenWin.opener = null; } catch(err){} }
+        else location.href = popenHref;
+      }
       return;
     }
     if (t.closest('.odeskpop')) return;
