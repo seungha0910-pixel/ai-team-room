@@ -404,9 +404,9 @@
       <button class="menu-btn" id="menuBtn" aria-label="회의실 목록">☰</button>
       <div class="roomtitle">
         <button type="button" class="room-title" id="roomTitleBtn" aria-haspopup="dialog" aria-controls="memberPanel" aria-expanded="false" title="방 이름 · 멤버 보기">
-          <span class="hash" aria-hidden="true">#</span><span class="rname" id="roomName">general</span><span class="chev" aria-hidden="true">▾</span>
+          <span class="rname" id="roomName">전체 회의실</span><span class="chev" aria-hidden="true">▾</span>
         </button>
-        <p id="roomDesc">전체 회의실</p>
+        <p id="roomDesc">승하 님과 4총사 AI 팀이 모두 모이는 방</p>
       </div>
       <div class="topright">
         <span class="pill live" id="livePill">실시간 · 4초</span>
@@ -840,10 +840,11 @@
       state.rooms = d.rooms || [];
       renderRooms();
       var cur = state.rooms.filter(function(r){ return r.slug === state.room; })[0];
-      if (cur){
-        $('roomName').textContent = cur.slug;
-        $('roomDesc').textContent = cur.name + ' · ' + (cur.description || '');
-      }
+      var desc = (cur && cur.description) || '';
+      /* 상단 방 이름은 slug 대신 한글 방 이름. 이름이 비어 있을 때만 slug로 대체합니다. */
+      $('roomName').textContent = (cur && cur.name) || state.room || '전체 회의실';
+      $('roomDesc').textContent = desc;
+      $('roomDesc').hidden = !desc;
     });
   }
   function switchRoom(slug){
