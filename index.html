@@ -2545,6 +2545,27 @@
     elSend.disabled = !ready || state.sending;
     elSend.classList.toggle('ready', ready && !state.sending);
   }
+  /* ---------- 키보드: PC 는 Enter 바로 전송, 폰은 Enter 줄바꿈 ---------- */
+  /* 마우스·정밀 포인터가 있는 PC 에서만 Enter 로 바로 보낸다.
+     터치(거친 포인터) 기기에서는 지금처럼 Enter = 줄바꿈, ↑ 버튼 = 전송. */
+  function pcKeyboard(){
+    try {
+      if (window.matchMedia){
+        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return true;
+        if (window.matchMedia('(pointer: coarse)').matches) return false;
+      }
+    } catch (err) {}
+    return window.innerWidth >= 768;
+  }
+  /* 한글 조합 중 Enter 는 '조합 확정'용이다. 여기서 보내면 끝 글자가 잘리거나 두 번 나간다.
+     브라우저마다 확정 Enter 의 신호가 달라서(isComposing · keyCode 229 · 조합 직후 keydown)
+     셋 다 막고, 조합이 끝난 직후 60ms 의 Enter 도 조합 확정으로 본다. */
+  var ime = { composing: false, endedAt: 0 };
+  elInput.addEventListener('compositionstart', function(){ ime.composing = true; });
+  elInput.addEventListener('compositionend', function(){ ime.composing = false; ime.endedAt = Date.now(); });
+  function imeEnter(e){
+    return !!(e.isComposing || e.keyCode === 229 || ime.composing || Date.now() - ime.endedAt < 60);
+  }
   elInput.addEventListener('keydown', function(e){
     if (mention.open && !e.isComposing){
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
@@ -2566,12 +2587,17 @@
       }
       if (e.key === 'Escape'){ e.preventDefault(); closeMention(); return; }
     }
-    /* Enter 는 줄바꿈. 전송은 보내기 버튼 또는 Ctrl/Cmd+Enter. */
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing){
-      e.preventDefault();
-      closeMention();
-      send(true);
+    if (e.key !== 'Enter') return;
+    if (imeEnter(e)) return;                 /* 한글 조합 중·직후 Enter 는 브라우저에 맡긴다 */
+    if (e.ctrlKey || e.metaKey){             /* Ctrl/Cmd+Enter 는 어디서나 전송 */
+      if (!e.altKey){ e.preventDefault(); closeMention(); send(true); }
+      return;
     }
+    if (e.shiftKey || e.altKey) return;      /* Shift+Enter = 줄바꿈 */
+    if (!pcKeyboard()) return;               /* 폰·태블릿은 Enter = 줄바꿈 그대로 */
+    e.preventDefault();
+    closeMention();
+    send(true);
   });
   elInput.addEventListener('input', function(){
     autosize();
@@ -2726,8 +2752,9 @@
 
   /* ---------- boot ---------- */
   function setPlaceholder(){
-    var hint = 'Enter 줄바꿈 · Ctrl+Enter 전송';
+    var hint = pcKeyboard() ? 'Enter 전송 · Shift+Enter 줄바꿈' : 'Enter 줄바꿈 · Ctrl+Enter 전송';
     elInput.placeholder = window.innerWidth > 760 ? ('메시지를 입력하세요… (' + hint + ')') : '메시지 보내기';
+    elInput.title = hint;
   }
   /* 4초 폴링. 새 글이 오면 loadMessages 가 '화면에 보일 때만' 읽음 위치를 올린다. */
   function poll(){
