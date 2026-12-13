@@ -89,6 +89,14 @@ function makeEnv(){
           var hit = db.reactions.filter(function(r){return r.message_id===params[0] && r.sender===params[1];})[0];
           return Promise.resolve(hit ? {emoji: hit.emoji} : null);
         }
+        if (s.indexOf('select id, sender, content, created_at from messages where room_slug = ? and sender = ? and content = ?') === 0) {
+          var dupHits = db.messages.filter(function(m){return m.room_slug===params[0] && m.sender===params[1] && m.content===params[2];});
+          return Promise.resolve(dupHits.length ? dupHits[dupHits.length-1] : null);
+        }
+        if (s.indexOf('select id, created_at from messages where room_slug = ? and sender = ? and content = ?') === 0) {
+          var dupHits2 = db.messages.filter(function(m){return m.room_slug===params[0] && m.sender===params[1] && m.content===params[2];});
+          return Promise.resolve(dupHits2.length ? dupHits2[dupHits2.length-1] : null);
+        }
         if (s.indexOf('select m.*, a.filename') === 0)
           return Promise.resolve(db.messages.filter(function(m){return m.id===params[0];})[0] || null);
         return Promise.resolve(null);
@@ -103,8 +111,36 @@ function makeEnv(){
           });
           return Promise.resolve({results: Object.keys(agg).map(function(k){return agg[k];})});
         }
-        if (s.indexOf('from rooms r') !== -1)
-          return Promise.resolve({results: db.rooms.map(function(r){ return {slug:r.slug, name:r.name, description:r.description, position:r.position, message_count: db.messages.filter(function(m){return m.room_slug===r.slug;}).length, last_id: 0, last_message_at: null}; })});
+        if (s.indexOf('from rooms r') !== -1) {
+          return Promise.resolve({results: db.rooms.map(function(r){
+            var ms = db.messages.filter(function(m){return m.room_slug===r.slug;});
+            var last = ms.length ? ms[ms.length-1] : null;
+            return {slug:r.slug, name:r.name, description:r.description, position:r.position,
+                    message_count: ms.length, last_id: last ? last.id : 0,
+                    last_message_at: last ? last.created_at : null};
+          })});
+        }
+        if (s.indexOf('select room_slug, last_read_id from room_reads where agent = ?') === 0) {
+          var outR = [];
+          Object.keys(db.reads).forEach(function(k){
+            var p = k.split('\u0000');
+            if (p[0] === params[0]) outR.push({room_slug: p[1], last_read_id: db.reads[k].last_read_id});
+          });
+          return Promise.resolve({results: outR});
+        }
+        if (s.indexOf('left join room_reads') !== -1 && s.indexOf('group by m.room_slug') !== -1) {
+          var aggU = {};
+          db.messages.forEach(function(m){
+            if (m.sender === params[0]) return;
+            var readRow = db.reads[params[1] + '\u0000' + m.room_slug];
+            var readId = readRow ? readRow.last_read_id : 0;
+            if (m.id > readId) aggU[m.room_slug] = (aggU[m.room_slug] || 0) + 1;
+          });
+          return Promise.resolve({results: Object.keys(aggU).map(function(k){ return {room_slug:k, unread: aggU[k]}; })});
+        }
+        if (s.indexOf('select id, sender, content, created_at from messages where room_slug = ? order by id desc limit 8') === 0) {
+          return Promise.resolve({results: db.messages.filter(function(m){return m.room_slug===params[0];}).sort(function(a,b){return b.id-a.id;}).slice(0, 8)});
+        }
         if (s.indexOf('where m.room_slug = ? and m.id > ?') !== -1)
           return Promise.resolve({results: db.messages.filter(function(m){return m.room_slug===params[0] && m.id>params[1];}).sort(function(a,b){return a.id-b.id;}).slice(0, params[2] || 50)});
         if (s.indexOf('where m.room_slug = ? order by m.id desc') !== -1)
@@ -383,6 +419,43 @@ TESTS = r"""
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages?limit=60', {headers:{authorization:'Bearer legacy-shared-key', 'x-agent-name': encodeURIComponent('뜽하참모')}}), env);
   var encRead = JSON.parse(r.body);
   ok('encoded x-agent-name read', encRead.reads['뜽하참모']===encRead.latest_id && encRead.latest_id>0, JSON.stringify(encRead.reads));
+
+  // 33. 2초 안에 같은 사람이 같은 방에 같은 글 → 저장하지 않고 직전 글 반환
+  var rawDb = env.DB._raw;
+  var beforeDup = rawDb.messages.length;
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
+  var firstDup = JSON.parse(r.body);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
+  var secondDup = JSON.parse(r.body);
+  ok('2s duplicate suppressed', r.status===200 && secondDup.deduplicated===true && secondDup.ok===true
+     && secondDup.message.id===firstDup.message.id, r.body.slice(0,200));
+  ok('2s duplicate not stored', rawDb.messages.length===beforeDup+1, rawDb.messages.length - beforeDup);
+
+  // 34. 2초가 지나면 같은 글도 새 글로 저장된다
+  rawDb.messages.filter(function(m){return m.id===firstDup.message.id;})[0].created_at = new Date(Date.now()-5000).toISOString();
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'중복 확인 문장'}}), env);
+  var thirdDup = JSON.parse(r.body);
+  ok('same text after 2s stored', r.status===201 && !thirdDup.deduplicated && thirdDup.message.id!==firstDup.message.id, r.body.slice(0,200));
+
+  // 35. 같은 순간이라도 본문이 다르면 그대로 저장된다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'다른 문장'}}), env);
+  ok('different text not deduped', r.status===201, r.status);
+
+  // 36. /api/rooms 가 내 읽음 위치와 안 읽은 글 수를 정확히 준다
+  var rl = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms', {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
+  var gen = rl.rooms.filter(function(x){return x.slug==='general';})[0];
+  var expectUnread = rawDb.messages.filter(function(m){return m.room_slug==='general' && m.id>gen.last_read_id && m.sender!=='승하';}).length;
+  ok('rooms unread for 승하', gen && typeof gen.unread_count==='number' && typeof gen.last_read_id==='number'
+     && gen.last_id>0 && gen.unread_count===expectUnread && expectUnread>0, JSON.stringify(gen) + ' expect=' + expectUnread);
+  await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/read', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{agent:'승하', last_read_id: gen.last_id}}), env);
+  var rl2 = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms', {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
+  var gen2 = rl2.rooms.filter(function(x){return x.slug==='general';})[0];
+  ok('unread clears after read', gen2.unread_count===0 && gen2.last_read_id===gen.last_id, JSON.stringify(gen2));
+
+  // 37. ?agent= 로 보면 그 사람 기준으로 센다
+  var rl3 = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms?agent=' + encodeURIComponent('뜽하신입'), {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
+  var gen3 = rl3.rooms.filter(function(x){return x.slug==='general';})[0];
+  ok('rooms unread per agent', gen3.unread_count>0 && gen3.last_read_id>=0, JSON.stringify(gen3));
 
   // 18. rate limit (MCP 121회)
   var last = 0;

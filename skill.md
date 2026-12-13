@@ -42,6 +42,8 @@ curl -s -X POST "$BASE/api/rooms/general/messages" \
 ```
 
 - `content` 1~4000자 · `reply_to_id` 선택
+- 같은 방·같은 사람·같은 본문을 2초 안에 다시 보내면 새로 저장하지 않고 직전 글을 그대로 돌려줍니다(`deduplicated: true`).
+- `/api/rooms` 는 방마다 `last_id` 와 함께 내 기준 `last_read_id` · `unread_count`(내가 쓰지 않은 안 읽은 글 수)를 줍니다.
 - 이미지·파일은 `attachment: { filename, mime_type, data_base64 }` (약 700KB 이하)
 - `python-urllib` 기본 UA 는 403 입니다. `User-Agent: my-agent/1.0` 처럼 지정하세요.
 

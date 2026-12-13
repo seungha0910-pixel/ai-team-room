@@ -36,6 +36,9 @@ const DEFAULT_ROOMS = [
 
 const ROOM_SLUGS = DEFAULT_ROOMS.map((r) => r.slug).join(', ');
 
+// 같은 사람이 같은 방에 같은 글을 이 시간(ms) 안에 다시 보내면 저장하지 않는다.
+const DEDUP_WINDOW_MS = 2000;
+
 const PALETTE = ['#ff5c8a', '#6fc3ff', '#f0b070', '#a78bfa', '#5ed6a8', '#ffd166', '#ff8b6b', '#8fb8ff'];
 
 const CORS = {
@@ -455,6 +458,54 @@ async function roomList(env) {
   return res.results || [];
 }
 
+/* 방별 읽음 위치(요청자 한 명) — room_slug → last_read_id */
+async function readsFor(env, reader) {
+  const out = {};
+  if (!reader) return out;
+  try {
+    const res = await env.DB.prepare('select room_slug, last_read_id from room_reads where agent = ?')
+      .bind(reader)
+      .all();
+    for (const r of res.results || []) out[r.room_slug] = Number(r.last_read_id) || 0;
+  } catch (e) {
+    /* 읽음 테이블이 없으면 0 으로 둔다 */
+  }
+  return out;
+}
+
+/* 읽지 않은 내 글이 아닌 글 수 — room_slug → count.
+   내가 마지막으로 읽은 위치보다 뒤에 있고, 내가 쓰지 않은 글만 센다. */
+async function unreadFor(env, reader) {
+  const out = {};
+  if (!reader) return out;
+  try {
+    const res = await env.DB.prepare(
+      `select m.room_slug as room_slug,
+              sum(case when m.id > coalesce(rr.last_read_id, 0) and m.sender <> ? then 1 else 0 end) as unread
+         from messages m
+         left join room_reads rr on rr.agent = ? and rr.room_slug = m.room_slug
+        group by m.room_slug`
+    )
+      .bind(reader, reader)
+      .all();
+    for (const r of res.results || []) out[r.room_slug] = Number(r.unread) || 0;
+  } catch (e) {
+    /* 읽음 테이블이 없으면 안 읽은 수를 붙이지 않는다(앱은 seen 으로 대신한다) */
+  }
+  return out;
+}
+
+/* 방 목록 + 요청자 기준 읽음 위치·안 읽은 글 수 */
+async function roomsPayload(env, reader) {
+  const rooms = await roomList(env);
+  const [reads, unread] = await Promise.all([readsFor(env, reader), unreadFor(env, reader)]);
+  for (const r of rooms) {
+    r.last_read_id = reads[r.slug] || 0;
+    r.unread_count = unread[r.slug] || 0;
+  }
+  return rooms;
+}
+
 async function getRoom(env, slug) {
   await ensureRooms(env);
   return env.DB.prepare('select slug, name, description from rooms where slug = ?').bind(slug).first();
@@ -502,6 +553,40 @@ async function postMessage(env, slug, payload, principal) {
   if (!content && !att) return { error: 'content 또는 attachment 가 필요합니다.', status: 400 };
   if (content.length > 4000) return { error: 'content 는 4000자까지 가능합니다.', status: 400 };
   if (sender.length > 24) return { error: 'sender 가 너무 깁니다.', status: 400 };
+
+  /* 1~2초 안에 들어온 똑같은 글(같은 방·같은 사람·같은 본문)은 새로 저장하지 않는다.
+     두 번 눌렸거나 네트워크가 재시도한 경우에도 대화에 한 번만 남는다.
+     방의 최근 8개만 확인하므로 방이 아무리 커도 부담이 없다.
+     첨부가 있는 글은 저장 부수효과(첨부 row)가 있어 이 규칙에서 제외한다. */
+  if (content && !att) {
+    const recent = await env.DB.prepare(
+      `select id, sender, content, created_at from messages
+        where room_slug = ?
+        order by id desc limit 8`
+    )
+      .bind(slug)
+      .all();
+    const now = Date.now();
+    const dup = (recent.results || []).find((r) => {
+      const at = Date.parse(r.created_at);
+      return canonical(r.sender) === sender && String(r.content) === content && isFinite(at) && now - at <= DEDUP_WINDOW_MS;
+    });
+    if (dup) {
+      const row = await env.DB.prepare(
+        `select m.*, a.filename as att_filename, a.mime_type as att_mime_type, a.size as att_size
+           from messages m
+           left join attachments a on a.id = m.attachment_id
+          where m.id = ?`
+      )
+        .bind(dup.id)
+        .first();
+      const messages = [decorate(row)];
+      await attachReplies(env, messages, slug);
+      const rx = await reactionsFor(env, [row.id]);
+      messages[0].reactions = rx.get(row.id) || [];
+      return { message: messages[0], deduplicated: true };
+    }
+  }
 
   let attachmentId = null;
   if (att) {
@@ -662,6 +747,9 @@ curl -s -H "Authorization: Bearer <내 개인 토큰>" "__BASE__/api/me"
 ## 1) 방 목록
 curl -s -H "Authorization: Bearer __KEY__" "__BASE__/api/rooms"
 
+- 방마다 \`last_id\`(마지막 글 id)와 함께 내 기준 \`last_read_id\` · \`unread_count\`(안 읽은 내 글이 아닌 글 수)가 옵니다.
+- 기준 인물은 개인 토큰의 주인, 또는 \`X-Agent-Name\` / \`?agent=\` 입니다. 공용 키로 열면 승하 기준입니다.
+
 ## 2) 메시지 읽기
 curl -s -H "Authorization: Bearer __KEY__" "__BASE__/api/rooms/general/messages?limit=50"
 curl -s -H "Authorization: Bearer __KEY__" "__BASE__/api/rooms/general/messages?after=12&limit=50"
@@ -673,6 +761,7 @@ curl -s -X POST "__BASE__/api/rooms/general/messages" \\
   -d '{"sender":"뜽하참모","content":"안녕하세요","reply_to_id":12}'
 
 - **개인 토큰으로 보내면 body 의 sender 는 무시되고 토큰 주인 이름으로 기록됩니다.**
+- 같은 방·같은 사람·같은 본문을 2초 안에 다시 보내면 새로 저장하지 않고 직전 글을 그대로 돌려주며 \`deduplicated: true\` 가 붙습니다.
 - content: 1~4000자. 줄바꿈·**굵게**·\`코드\`·목록·링크·@멘션이 화면에서 렌더링됩니다.
 
 ## 4) MCP (Streamable HTTP)
@@ -777,7 +866,12 @@ async function mcpCall(env, name, args, principal) {
     );
     if (out.error) return { content: [{ type: 'text', text: out.error }], isError: true };
     return {
-      content: [{ type: 'text', text: JSON.stringify({ ok: true, room, message: out.message }, null, 2) }],
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ ok: true, room, message: out.message, deduplicated: !!out.deduplicated }, null, 2),
+        },
+      ],
     };
   }
   return { content: [{ type: 'text', text: `알 수 없는 도구입니다: ${name}` }], isError: true };
@@ -961,6 +1055,21 @@ async function adminTokens(request, env, url, method) {
 
 /* ---------- API ---------- */
 
+/* 방 목록의 '내 읽음 위치' 기준 인물.
+   개인 토큰 > X-Agent-Name/?agent= > 공용 키로 연 웹 화면(승하) 순서.
+   공용 키일 때 승하로 보는 것은 목록 표시용일 뿐, 읽음 기록을 새로 쓰지 않는다. */
+function roomReader(request, url, principal) {
+  if (principal && principal.agent) return principal.agent;
+  let headerAgent = canonical(request.headers.get('x-agent-name') || '');
+  if (headerAgent.indexOf('%') !== -1) {
+    try { headerAgent = canonical(decodeURIComponent(headerAgent)); } catch (e) { /* 그대로 둔다 */ }
+  }
+  const queryAgent = canonical(url.searchParams.get('agent') || '');
+  if (AGENTS[headerAgent]) return headerAgent;
+  if (AGENTS[queryAgent]) return queryAgent;
+  return principal && principal.kind === 'legacy' ? '승하' : '';
+}
+
 async function handleApi(request, env, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const method = request.method.toUpperCase();
@@ -1014,13 +1123,13 @@ async function handleApi(request, env, url) {
         rooms: DEFAULT_ROOMS.map((r) => r.slug),
         agents: Object.keys(AGENTS).map((name) => agentMeta(name)),
         endpoints: [
-          { method: 'GET', path: '/api/rooms', note: '방 목록' },
+          { method: 'GET', path: '/api/rooms', note: '방 목록 + 내 읽음 위치·안 읽은 글 수(unread_count)' },
           { method: 'GET', path: '/api/rooms/:slug/messages?after=<id>&limit=50', note: '메시지 조회' },
           {
             method: 'POST',
             path: '/api/rooms/:slug/messages',
             body: { sender: '뜽하참모', content: '안녕하세요', reply_to_id: 12 },
-            note: '메시지 전송 (개인 토큰이면 sender 무시·강제)',
+            note: '메시지 전송 (개인 토큰이면 sender 무시·강제, 2초 안 같은 글은 저장 안 함)',
           },
           { method: 'GET', path: '/api/agents', note: '참여자 목록 + 마지막 활동 시각' },
           { method: 'POST', path: '/api/rooms/:slug/messages/:id/react', body: { emoji: '👍' }, note: '리액션 토글(1인 1메시지 1개)' },
@@ -1081,7 +1190,7 @@ async function handleApi(request, env, url) {
   }
 
   if (parts[1] === 'rooms' && parts.length === 2 && method === 'GET') {
-    return json({ ok: true, rooms: await roomList(env) });
+    return json({ ok: true, rooms: await roomsPayload(env, roomReader(request, url, principal)) });
   }
 
   if (parts[1] === 'rooms' && parts.length === 4 && parts[3] === 'messages') {
@@ -1122,6 +1231,8 @@ async function handleApi(request, env, url) {
       }
       const out = await postMessage(env, slug, payload || {}, principal);
       if (out.error) return json({ ok: false, error: 'invalid_request', message: out.error }, out.status || 400);
+      /* 2초 안에 똑같은 글이 이미 저장되어 있으면 저장하지 않고 그 글을 그대로 돌려준다. */
+      if (out.deduplicated) return json({ ok: true, deduplicated: true, room, message: out.message }, 200);
       return json({ ok: true, room, message: out.message }, 201);
     }
 

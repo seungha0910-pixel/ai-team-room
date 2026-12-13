@@ -91,7 +91,7 @@
   /* 가운데: 피클 앱처럼 떠 있는 흰 알약 (첫 줄 이모지·방 이름, 둘째 줄 활동 요약) */
   .room-pill{
     position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;
-    width:max-content;max-width:min(360px, calc(100% - 130px));min-width:0;
+    width:max-content;max-width:min(360px, calc(100% - 290px));min-width:0;
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
     padding:7px 18px 8px;
     background:rgba(255,255,255,0.95);
@@ -396,6 +396,80 @@
   #sendBtn:active{transform:scale(.94)}
   #sendBtn:disabled{cursor:default;transform:none}
 
+  /* ---------- 오피스 미니맵 ---------- */
+  .officebtn{
+    display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 11px;
+    border:1px solid var(--line);border-radius:999px;background:var(--surface);
+    color:var(--text-2);font-size:12px;font-weight:600;white-space:nowrap;
+    box-shadow:0 1px 2px rgba(16,24,40,.04);
+  }
+  .officebtn:hover{background:var(--surface-2)}
+  .officebtn:active{transform:scale(.97)}
+  .officebtn .ob-ic{font-size:13px;line-height:1}
+  .office-scrim{position:fixed;inset:0;z-index:46;background:rgba(15,23,42,.34);border:0;padding:0}
+  .office-scrim[hidden]{display:none}
+  .office{
+    position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:47;
+    width:min(780px,94vw);max-height:min(90vh,880px);
+    display:flex;flex-direction:column;overflow:hidden;
+    background:var(--surface);border:1px solid var(--line);border-radius:18px;
+    box-shadow:0 24px 60px rgba(16,24,40,.22);
+  }
+  .office[hidden]{display:none}
+  .office header{display:flex;align-items:center;gap:8px;padding:14px 16px 12px;border-bottom:1px solid var(--line-soft);background:var(--surface)}
+  .office header b{font-size:15.5px;letter-spacing:-.01em}
+  .office header .office-clock{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .office header button{background:transparent;border:0;color:var(--muted);font-size:22px;line-height:1;padding:0 2px}
+  .office header button:hover{color:var(--text)}
+  .office-body{
+    flex:1;overflow-y:auto;padding:14px 16px 16px;display:flex;flex-direction:column;gap:16px;
+    background-image:radial-gradient(rgba(16,24,40,.055) 1px, transparent 1px);
+    background-size:16px 16px;background-position:0 0;
+  }
+  .osec{display:flex;flex-direction:column;gap:8px}
+  .olabel{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);padding:0 2px}
+  .bossrow{
+    display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+    padding:12px 14px;border:1px solid var(--accent-line);border-radius:14px;
+    background:linear-gradient(135deg,#fff5f8 0%,#ffffff 70%);
+  }
+  .bossrow:hover{background:linear-gradient(135deg,#ffeef4 0%,#ffffff 70%);border-color:var(--accent)}
+  .bossrow .bav{flex:0 0 auto;font-size:24px;line-height:1}
+  .bossrow .binfo{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .bossrow .binfo b{font-size:14.5px;letter-spacing:-.01em}
+  .bossrow .binfo small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bossrow .go{margin-left:auto;flex:0 0 auto;font-size:12px;font-weight:700;color:var(--accent-dark);white-space:nowrap}
+  .oroomgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .oroom{
+    position:relative;display:flex;flex-direction:column;gap:3px;min-height:88px;
+    padding:11px 12px 10px;border:1px solid var(--line);border-radius:12px;
+    background:var(--surface);text-align:left;
+  }
+  .oroom:hover{border-color:var(--line-strong);background:var(--surface-2)}
+  .oroom.here{border-color:var(--accent-line);background:var(--accent-soft)}
+  .oroom .oname{display:flex;align-items:center;gap:5px;padding-right:26px;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .oroom .ohash{color:var(--faint);font-weight:600}
+  .oroom .ohere{flex:0 0 auto;font-size:9.5px;font-weight:700;color:var(--accent-dark);background:#fff;border:1px solid var(--accent-line);border-radius:6px;padding:0 4px;line-height:15px}
+  .oroom .odesc{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .oroom .ometa{display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:5px;font-size:10.5px;color:var(--faint)}
+  .oroom .ocnt{
+    position:absolute;top:9px;right:9px;min-width:20px;height:20px;padding:0 6px;
+    display:grid;place-items:center;border-radius:10px;background:var(--accent);color:#fff;
+    font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;
+    box-shadow:0 1px 3px rgba(221,72,116,.28);
+  }
+  .odeskgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+  .odesk{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+  .odesk .dgo{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;background:transparent;border:0;padding:0;border-radius:9px}
+  .odesk .dgo:hover .dav{border-color:var(--accent-line);background:var(--accent-soft)}
+  .odesk .dav{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:20px;line-height:1;background:var(--surface-2);border:1px solid var(--line-soft);margin-bottom:2px;transition:background .14s ease,border-color .14s ease}
+  .odesk b{font-size:12.5px;line-height:1.2}
+  .odesk .dstate{font-size:10px;color:var(--muted);line-height:1.35;text-align:center;word-break:keep-all}
+  .odesk .dact{display:flex;gap:4px}
+  .odesk .dact button{font-size:10.5px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text-2)}
+  .odesk .dact button:hover{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
+  .office-foot{padding:9px 16px 11px;border-top:1px solid var(--line-soft);font-size:10.5px;color:var(--faint);line-height:1.5;background:var(--surface)}
+
   /* ---------- gate ---------- */
   .gate{
     position:fixed;inset:0;background:linear-gradient(180deg,#fff3f7 0%,#f5f6f8 70%);
@@ -463,6 +537,15 @@
     #sendBtn{width:36px;height:36px}
     .pill{display:none}
     .panel{width:min(330px,90vw)}
+    .officebtn{width:38px;height:38px;justify-content:center;padding:0;border-radius:50%;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    .officebtn .ob-tx{display:none}
+    .officebtn .ob-ic{font-size:16px}
+    .office{width:94vw;max-height:86vh;border-radius:16px}
+    .office-body{padding:12px 12px 14px;gap:14px}
+    .oroomgrid{grid-template-columns:1fr}
+    .oroom{min-height:0}
+    .odeskgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .bossrow .go{font-size:11px}
   }
   @media (prefers-reduced-motion: reduce){
     *{animation-duration:.01ms !important;transition-duration:.01ms !important}
@@ -481,6 +564,7 @@
     <div class="roomsline"></div>
     <div class="sidefoot">
       <div class="who"><span class="dot" id="statusDot"></span><span id="statusText">연결 중…</span></div>
+      <a href="#" id="officeLink">🏢 오피스 미니맵</a>
       <a href="#" id="membersLink">멤버 상태 (마지막 활동)</a>
       <a href="#" id="docsLink">AI 접속 안내 (API)</a>
       <a href="#" id="logoutLink">나가기 (비밀번호 지우기)</a>
@@ -499,6 +583,7 @@
         <span class="rsub" id="roomDesc">4총사 · 방금 활동</span>
       </button>
       <div class="topright">
+        <button type="button" class="officebtn" id="officeBtn" aria-haspopup="dialog" aria-controls="officePanel" aria-expanded="false" title="오피스 미니맵"><span class="ob-ic" aria-hidden="true">🏢</span><span class="ob-tx">오피스</span></button>
         <span class="pill live" id="livePill">실시간 · 4초</span>
       </div>
     </header>
@@ -541,6 +626,17 @@
   <div class="plist" id="memberList"></div>
   <footer>마지막 활동 시각은 회의실 DB에 남은 실제 기록(메시지·읽음)으로 계산합니다. 접속 중이라는 표시는 하지 않습니다.</footer>
 </aside>
+
+<button class="office-scrim" id="officeScrim" hidden aria-label="오피스 닫기"></button>
+<section class="office" id="officePanel" hidden role="dialog" aria-modal="true" aria-labelledby="officeTitle">
+  <header>
+    <b id="officeTitle">🏢 오피스</b>
+    <small class="office-clock" id="officeClock"></small>
+    <button id="officeClose" aria-label="닫기">×</button>
+  </header>
+  <div class="office-body" id="officeBody"></div>
+  <footer class="office-foot">활동 시각은 회의실 DB에 남은 기록(메시지·읽음)만 표시합니다. ‘온라인’ 같은 접속 표시는 하지 않습니다.</footer>
+</section>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -596,7 +692,9 @@
       elPanel = $('memberPanel'), elScrim = $('memberScrim'), elMemberList = $('memberList'),
       elMemberClock = $('memberClock'), elRoomTitle = $('roomTitleBtn'),
       elMentionPop = $('mentionPop'), elPlusBtn = $('plusBtn'), elPlusPop = $('plusPop'),
-      elNewMsg = $('newMsgBtn'), elToast = $('toast');
+      elNewMsg = $('newMsgBtn'), elToast = $('toast'),
+      elOffice = $('officePanel'), elOfficeBody = $('officeBody'), elOfficeScrim = $('officeScrim'),
+      elOfficeClock = $('officeClock'), elOfficeBtn = $('officeBtn');
 
   /* ---------- helpers ---------- */
   function esc(s){
@@ -750,9 +848,11 @@
     return api('/api/agents').then(function(d){
       state.members = d.agents || [];
       renderMembers();
+      renderOffice();
     }).catch(function(){});
   }
   function openMembers(){
+    if (elOffice && !elOffice.hidden) closeOffice();
     elPanel.hidden = false;
     elScrim.hidden = false;
     if (elRoomTitle) elRoomTitle.setAttribute('aria-expanded', 'true');
@@ -936,15 +1036,23 @@
     pickMention(parseInt(b.getAttribute('data-mi'), 10));
   });
   function seenKey(room){ return 'ai_team_room_seen_' + room; }
+  /* 안 읽은 글 수: 서버(/api/rooms)가 계산한 unread_count 를 쓰고,
+     그게 없을 때만 이 브라우저가 마지막으로 본 위치(seen)로 어림한다. */
+  function unreadOf(r){
+    if (!r) return 0;
+    if (typeof r.unread_count === 'number' && isFinite(r.unread_count)) return Math.max(0, Math.floor(r.unread_count));
+    var seen = parseInt(localStorage.getItem(seenKey(r.slug)) || '0', 10) || 0;
+    return Math.max(0, (Number(r.last_id) || 0) - seen);
+  }
+  function cntText(n){ return n > 99 ? '99+' : String(n); }
   function renderRooms(){
     var html = '<div class="label">회의실</div>';
     state.rooms.forEach(function(r){
-      var seen = parseInt(localStorage.getItem(seenKey(r.slug)) || '0', 10);
-      var badge = '';
-      if (r.slug !== state.room && (r.last_id || 0) > seen){
-        badge = '<span class="cnt">new</span>';
-      }
-      html += '<button class="room' + (r.slug === state.room ? ' active' : '') + '" data-room="' + esc(r.slug) + '">' +
+      var n = r.slug === state.room ? 0 : unreadOf(r);
+      var badge = n > 0 ? '<span class="cnt" aria-hidden="true">' + cntText(n) + '</span>' : '';
+      var label = r.name + (n > 0 ? ', 안 읽은 글 ' + n + '개' : '');
+      html += '<button class="room' + (r.slug === state.room ? ' active' : '') + '" data-room="' + esc(r.slug) + '"' +
+        ' aria-label="' + esc(label) + '"' + (r.slug === state.room ? ' aria-current="true"' : '') + '>' +
         '<span class="hash">#</span>' +
         '<span style="min-width:0"><span class="rname">' + esc(r.name) + '</span>' +
         '<span class="rdesc" style="display:block">' + esc(r.description || '') + '</span></span>' +
@@ -956,6 +1064,7 @@
         switchRoom(btn.getAttribute('data-room'));
       });
     });
+    renderOffice();
   }
   /* 상단 알약 둘째 줄: 최근 활동(4총사 · 방금 활동) 또는 방 한 줄 설명 */
   function roomSub(cur){
@@ -985,7 +1094,7 @@
     state.reads = {};
     state.markedId = 0;
     state.replyTo = null; elReplyBar.hidden = true;
-    clearUnseen(); closeMention(); closePlus(); closeMenu();
+    clearUnseen(); closeMention(); closePlus(); closeMenu(); closeOffice();
     localStorage.setItem('ai_team_room_room', slug);
     document.body.classList.remove('nav-open');
     elMessages.innerHTML = '';
@@ -996,6 +1105,131 @@
   $('menuBtn').addEventListener('click', function(){ document.body.classList.toggle('nav-open'); });
   $('sidebarClose').addEventListener('click', function(){ document.body.classList.remove('nav-open'); });
   $('navScrim').addEventListener('click', function(){ document.body.classList.remove('nav-open'); });
+
+  /* ---------- 오피스 미니맵 (대표실 입구 · 방 4개 · 4총사 자리) ---------- */
+  function openOffice(){
+    if (!elOffice) return;
+    closeMembers();
+    elOfficeScrim.hidden = false;
+    elOffice.hidden = false;
+    if (elOfficeBtn) elOfficeBtn.setAttribute('aria-expanded', 'true');
+    renderOffice();
+    state.membersAt = Date.now();
+    loadRooms().then(renderOffice).catch(function(){});
+    loadMembers();
+  }
+  function closeOffice(){
+    if (!elOffice || elOffice.hidden) return;
+    elOffice.hidden = true;
+    elOfficeScrim.hidden = true;
+    if (elOfficeBtn) elOfficeBtn.setAttribute('aria-expanded', 'false');
+  }
+  function agentByName(name){
+    return state.members.filter(function(m){ return m.name === name; })[0] || null;
+  }
+  function roomExists(slug){
+    return !!slug && state.rooms.some(function(r){ return r.slug === slug; });
+  }
+  function goOfficeRoom(slug){
+    if (!slug) return;
+    closeOffice();
+    if (slug === state.room) return;
+    switchRoom(slug);
+  }
+  /* 책상(아바타)을 누르면 그 사람이 마지막으로 말한 방으로 간다. 기록이 없으면 단정하지 않는다. */
+  function visitDesk(name){
+    var m = agentByName(name);
+    var slug = m && m.last_room;
+    if (roomExists(slug)){ goOfficeRoom(slug); return; }
+    toast(name + ' 님은 아직 ' + (m && m.last_activity ? '방 기록' : '활동 기록') + '이 없어 이동할 방이 없어요');
+  }
+  /* @부르기: 입력창 커서 자리에 '@이름 ' 을 넣고 오피스를 닫는다. */
+  function mentionAgent(name){
+    var v = elInput.value;
+    var caret = elInput.selectionStart == null ? v.length : elInput.selectionStart;
+    var prev = v.slice(0, caret);
+    var ins = (prev && !/\s$/.test(prev) ? ' ' : '') + '@' + name + ' ';
+    elInput.value = prev + ins + v.slice(caret);
+    var pos = caret + ins.length;
+    closeOffice();
+    elInput.focus();
+    elInput.setSelectionRange(pos, pos);
+    autosize();
+    syncSendState();
+    toast('@' + name + ' 멘션을 넣었어요');
+  }
+  function renderOffice(){
+    if (!elOffice || elOffice.hidden) return;
+    var cur = state.room;
+    var roomsHtml = state.rooms.map(function(r){
+      var here = r.slug === cur;
+      var n = here ? 0 : unreadOf(r);
+      var when = r.last_message_at ? relTime(r.last_message_at) + ' 활동' : '기록 없음';
+      return '<button type="button" class="oroom' + (here ? ' here' : '') + '" data-office-room="' + esc(r.slug) + '"' +
+        (here ? ' aria-current="true"' : '') + ' aria-label="' + esc(r.name + ', ' + when + (n ? ', 안 읽은 글 ' + n + '개' : '')) + '">' +
+        (n > 0 ? '<span class="ocnt" aria-hidden="true">' + cntText(n) + '</span>' : '') +
+        '<span class="oname"><span class="ohash">#</span>' + esc(r.name) +
+          (here ? '<span class="ohere">지금 여기</span>' : '') + '</span>' +
+        '<span class="odesc">' + esc(r.description || '') + '</span>' +
+        '<span class="ometa"><span>' + esc(when) + '</span></span>' +
+      '</button>';
+    }).join('');
+    var base = SENDERS.map(function(s){ return {name:s.name, role:s.role, emoji:s.emoji, last_activity:null, last_room:null}; });
+    var members = state.members && state.members.length ? state.members : base;
+    var desks = members.filter(function(m){ return m.name !== ME; }).map(function(m){
+      var metaInfo = AGENTS[m.name] || {};
+      var emoji = m.emoji || metaInfo.emoji || '💬';
+      /* 실제 D1 기록이 있을 때만 '○분 전 · 방'을 보여 준다. 없으면 '기록 없음'. */
+      var stateText = m.last_activity
+        ? relTime(m.last_activity) + (m.last_room ? ' · ' + roomLabel(m.last_room) : '')
+        : '기록 없음';
+      return '<div class="odesk">' +
+        '<button type="button" class="dgo" data-office-desk="' + esc(m.name) + '" title="' + esc((m.role || '') + ' · 눌러서 이동') + '">' +
+          '<span class="dav" aria-hidden="true">' + esc(emoji) + '</span>' +
+          '<b>' + esc(m.name) + '</b>' +
+          '<small class="dstate">' + esc(stateText) + '</small>' +
+        '</button>' +
+        '<div class="dact"><button type="button" data-office-mention="' + esc(m.name) + '">@부르기</button></div>' +
+      '</div>';
+    }).join('');
+    elOfficeBody.innerHTML =
+      '<div class="osec"><div class="olabel">대표실</div>' +
+        '<button type="button" class="bossrow" data-office-room="general">' +
+          '<span class="bav" aria-hidden="true">👑</span>' +
+          '<span class="binfo"><b>승하 님 대표실</b><small>팀장 · 대표실 입구 — 누르면 전체 회의실로</small></span>' +
+          '<span class="go">전체 회의실 →</span>' +
+        '</button></div>' +
+      '<div class="osec"><div class="olabel">회의실</div><div class="oroomgrid">' + roomsHtml + '</div></div>' +
+      '<div class="osec"><div class="olabel">4총사 자리</div><div class="odeskgrid">' + desks + '</div></div>';
+    try {
+      elOfficeClock.textContent = new Date().toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false});
+    } catch(e){}
+  }
+  if (elOfficeBtn){
+    elOfficeBtn.addEventListener('click', function(){
+      if (elOffice && !elOffice.hidden) closeOffice();
+      else openOffice();
+    });
+  }
+  $('officeLink').addEventListener('click', function(e){
+    e.preventDefault();
+    document.body.classList.remove('nav-open');
+    openOffice();
+  });
+  $('officeClose').addEventListener('click', closeOffice);
+  elOfficeScrim.addEventListener('click', closeOffice);
+  elOffice.addEventListener('click', function(e){
+    var t = e.target;
+    var men = t.closest ? t.closest('[data-office-mention]') : null;
+    if (men){ mentionAgent(men.getAttribute('data-office-mention')); return; }
+    var desk = t.closest ? t.closest('[data-office-desk]') : null;
+    if (desk){ visitDesk(desk.getAttribute('data-office-desk')); return; }
+    var room = t.closest ? t.closest('[data-office-room]') : null;
+    if (room){ goOfficeRoom(room.getAttribute('data-office-room')); return; }
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && elOffice && !elOffice.hidden) closeOffice();
+  });
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape' && document.body.classList.contains('nav-open')) document.body.classList.remove('nav-open');
   });
@@ -1006,6 +1240,14 @@
   /* ---------- messages ---------- */
   function nearBottom(){
     return elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 120;
+  }
+  /* 읽은 위치를 올려도 되는 순간: 창이 보이고 맨 아래(새 글)를 보고 있을 때. */
+  function canMarkRead(){
+    return document.visibilityState === 'visible' && nearBottom();
+  }
+  function markReadIfVisible(){
+    if (!state.lastId || !canMarkRead()) return;
+    markReadOnServer(state.lastId);
   }
   function scrollBottom(smooth){
     if (!smooth){
@@ -1044,7 +1286,11 @@
   }
   elNewMsg.addEventListener('click', function(){ clearUnseen(); scrollBottom(true); });
   elMessages.addEventListener('scroll', function(){
-    if (nearBottom()) clearUnseen();
+    if (nearBottom()){
+      clearUnseen();
+      /* 지난 글을 보다가 맨 아래에 닿았을 때 그제서야 읽음 위치를 올린다. */
+      markReadIfVisible();
+    }
     /* 누른 직후 생기는 포커스 스크롤에는 닫지 않는다(모바일 탭 대응). */
     if (openMenuEl && Date.now() - menuOpenedAt > 500) closeMenu();
   }, {passive:true});
@@ -1300,14 +1546,22 @@
       updateNewMsg();
     }
   }
-  /* 웹 화면(승하)의 읽은 위치도 남긴다. */
+  /* 웹 화면(승하)의 읽은 위치도 남긴다. 방을 바꾼 뒤 늦게 온 응답은 버린다. */
   function markReadOnServer(id){
     if (!id || id <= state.markedId) return;
     state.markedId = id;
-    api('/api/rooms/' + encodeURIComponent(state.room) + '/read', {
+    var slug = state.room;
+    api('/api/rooms/' + encodeURIComponent(slug) + '/read', {
       method:'POST', body: JSON.stringify({agent: ME, last_read_id: id})
     }).then(function(d){
+      if (slug !== state.room) return;
       if (d && d.reads) { state.reads = d.reads; applyReadMarks(); }
+      var r = state.rooms.filter(function(x){ return x.slug === slug; })[0];
+      if (r){
+        r.unread_count = 0;
+        r.last_read_id = Math.max(Number(r.last_read_id) || 0, id);
+        renderRooms();
+      }
     }).catch(function(){});
   }
   function loadMessages(initial){
@@ -1317,19 +1571,27 @@
     return api(q).then(function(d){
       var list = d.messages || [];
       if (d.reads) state.reads = d.reads;
+      var appended = 0;
       if (initial && !state.lastId){
         state.messages = list;
         state.lastId = list.length ? list[list.length - 1].id : 0;
         renderAll();
+        appended = list.length;
       } else if (list.length){
         state.lastId = list[list.length - 1].id;
         appendMessages(list);
+        appended = list.length;
       } else {
         applyReadMarks();
       }
       if (state.lastId){
         localStorage.setItem(seenKey(state.room), String(state.lastId));
-        markReadOnServer(state.lastId);
+        /* 읽은 위치는 화면에 실제로 보일 때만 올린다.
+           - 방을 처음 열었을 때(맨 아래를 보는 상태)
+           - 폴링으로 새 글이 왔는데 지금 맨 아래를 보고 있을 때
+           - 창에 돌아와 새 글을 받았을 때
+           위로 올려 지난 글을 보는 중이면 올리지 않고, 스크롤로 맨 아래에 닿을 때 올린다. */
+        if (initial || (appended > 0 && canMarkRead())) markReadOnServer(state.lastId);
       }
       updateRoomHeader();
       setStatus(true, '연결됨 · ' + kstTime(new Date().toISOString()));
@@ -1612,6 +1874,11 @@
     var hint = 'Enter 줄바꿈 · Ctrl+Enter 전송';
     elInput.placeholder = window.innerWidth > 760 ? ('메시지를 입력하세요… (' + hint + ')') : '메시지 보내기';
   }
+  /* 4초 폴링. 새 글이 오면 loadMessages 가 '화면에 보일 때만' 읽음 위치를 올린다. */
+  function poll(){
+    if (document.hidden) return Promise.resolve();
+    return loadMessages(false);
+  }
   function boot(){
     elGate.hidden = true;
     localStorage.removeItem('ai_team_room_sender');
@@ -1624,12 +1891,13 @@
     state.timer = setInterval(function(){
       if (document.hidden) return;
       tick++;
-      loadMessages(false);
+      poll();
       if (tick % 5 === 0) loadRooms().catch(function(){});
-      if (!elPanel.hidden && Date.now() - state.membersAt > 15000) loadMembers();
+      if ((!elPanel.hidden || !elOffice.hidden) && Date.now() - state.membersAt > 15000) loadMembers();
     }, POLL_MS);
     document.addEventListener('visibilitychange', function(){
-      if (!document.hidden) loadMessages(false);
+      /* 창에 돌아오면 새 글을 받고, 맨 아래를 보고 있으면 그때 읽음 위치를 올린다. */
+      if (!document.hidden) loadMessages(false).then(markReadIfVisible);
     });
   }
 
