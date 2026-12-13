@@ -1816,6 +1816,16 @@
     if (pmen){ mentionAgent(pmen.getAttribute('data-pop-mention')); return; }
     var pvisit = t.closest('[data-pop-visit]');
     if (pvisit){ visitDesk(pvisit.getAttribute('data-pop-visit')); return; }
+    /* 앱 바로 열기(.popen, 예: '뜽하 총괄 열기 ↗'): 누르면 그 방을 확인해 달라는
+       호출 문구를 클립보드에 먼저 담아 두고 안내 토스트를 띄웁니다.
+       막지 않으므로 링크는 원래대로 새 탭/외부 앱에서 열립니다(붙여넣기만 하면 됨). */
+    var popen = t.closest('.popen');
+    if (popen){
+      copyText('AI 회의실 #' + roomLabel(state.room) + ' 확인해 줘', function(ok){
+        toast(ok ? '문구가 복사됐어요! 열리면 붙여넣기만 하세요' : '복사가 안 됐어요 · 직접 복사해 주세요');
+      });
+      return;
+    }
     if (t.closest('.odeskpop')) return;
     var men = t.closest('[data-office-mention]');
     if (men){ mentionAgent(men.getAttribute('data-office-mention')); return; }
