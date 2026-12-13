@@ -11,7 +11,7 @@
 
 const SERVER_NAME = 'ai-team-room';
 const SERVER_TITLE = 'AI 팀 회의실';
-const SERVER_VERSION = '1.2.0';
+const SERVER_VERSION = '1.3.0';
 
 const AGENTS = {
   '승하':     { role: '팀장',                color: '#ff6fa5', emoji: '👑', avatar: 'crown' },
