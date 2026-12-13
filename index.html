@@ -598,8 +598,47 @@
   .odeskpop .pacts button:hover{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
   .odeskpop .pacts button.primary{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-dark)}
   .odeskpop .pacts button[disabled]{opacity:.55;color:var(--faint)}
+  /* 앱 바로 열기: 두 버튼 아래 작고 깔끔한 보조 링크(웹 URL이 있는 AI만). */
+  .odeskpop .popen{
+    display:inline-flex;align-items:center;gap:3px;margin-top:9px;
+    height:25px;padding:0 9px;border:1px dashed var(--line);border-radius:8px;
+    background:transparent;color:var(--muted);
+    font-size:10.5px;font-weight:700;line-height:1;letter-spacing:-.01em;text-decoration:none;white-space:nowrap;
+  }
+  .odeskpop .popen:hover{background:var(--surface-2);border-style:solid;border-color:var(--accent-line);color:var(--accent-dark)}
+  .odeskpop .popen:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
   .omap-hint{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 14px;border-top:1px solid var(--line-soft);background:var(--surface);font-size:10.5px;color:var(--faint);line-height:1.45}
   .omap-hint b{font-weight:700;color:var(--muted)}
+
+  /* ---------- 4총사 미니 캐릭터: 상태(일하는 중·쉬는 중)에 따라 걷고 쉽니다 ---------- */
+  .ochar{
+    position:absolute;z-index:1;width:26px;height:30px;padding:0;margin:0;border:0;
+    display:block;background:transparent;line-height:0;cursor:pointer;
+    transform:translate(-50%,-100%);
+    transition:left 1.8s ease-in-out,top 1.8s ease-in-out;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .ochar svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 1px 1px rgba(16,24,40,.18))}
+  .ochar:hover svg{filter:drop-shadow(0 2px 3px rgba(16,24,40,.28))}
+  .ochar:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+  .ochar .cfig{transform-origin:50% 100%}
+  .ochar[data-state="work"] .cfig{animation:otype 1.05s ease-in-out infinite}
+  .ochar[data-state="rest"] .cfig{animation:obreath 3.6s ease-in-out infinite}
+  .ochar .chead{transform-origin:50% 88%}
+  .ochar.onod .chead{animation:onod .9s ease-in-out 1}
+  .ochip{
+    position:absolute;left:50%;bottom:calc(100% - 2px);transform:translateX(-50%);
+    display:none;align-items:center;justify-content:center;
+    min-width:13px;height:13px;padding:0 2px;border-radius:7px;
+    background:#fff;border:1px solid rgba(16,24,40,.14);
+    box-shadow:0 1px 3px rgba(16,24,40,.18);
+    font-size:8px;line-height:1;white-space:nowrap;
+  }
+  .ochip.on{display:inline-flex;animation:ochip .3s ease-out}
+  @keyframes otype{0%,100%{transform:translateY(0)}45%{transform:translateY(-2.2px)}72%{transform:translateY(.6px)}}
+  @keyframes obreath{0%,100%{transform:scaleY(1) rotate(-1.2deg)}50%{transform:scaleY(1.02) rotate(1.2deg)}}
+  @keyframes onod{0%,100%{transform:rotate(0)}30%{transform:rotate(-9deg)}65%{transform:rotate(6deg)}}
+  @keyframes ochip{0%{transform:translateX(-50%) scale(.6);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
 
   /* ---------- gate ---------- */
   .gate{
@@ -696,6 +735,8 @@
     .odeskpin .dpshort{display:inline;font-size:9.5px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
     .odeskpin .dpstate{display:none}
     .omap-hint{padding:6px 10px;font-size:9.5px}
+    .ochar{width:18px;height:22px}
+    .ochip{bottom:calc(100% - 3px);min-width:10px;height:10px;padding:0 1px;border-radius:5px;font-size:6.5px}
     /* 핀을 누르면 뜨는 활동 카드: 폰에서는 읽기 편한 하단 시트로 큼직하게 띄웁니다. */
     .odeskpop.sheet{
       position:absolute;left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;
@@ -713,6 +754,7 @@
     .odeskpop.sheet .pmeta b{font-size:13px}
     .odeskpop.sheet .pacts{gap:8px;margin-top:12px}
     .odeskpop.sheet .pacts button{height:40px;font-size:13.5px;border-radius:11px}
+    .odeskpop.sheet .popen{height:35px;margin-top:10px;padding:0 13px;font-size:12.5px;border-radius:10px}
     .oroomgrid{grid-template-columns:1fr}
     .oroom{min-height:0}
     .odeskgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1322,6 +1364,18 @@
   };
   /* 폰의 좁은 도면에서는 책상 핀을 '이모지 + 짧은 이름(참모·총괄·비서·신입)'으로 줄입니다. */
   function shortName(name){ var s = String(name).replace(/^뜽하/, ''); return s || String(name); }
+  /* 4총사 미니 캐릭터: 최근 확인(글·읽음) 10분 이내면 '일하는 중', 그 밖에는 '쉬는 중'.
+     화면에서만 움직이는 순수 CSS/JS라 서버 비용은 없습니다. */
+  var CHAR_WORK_MS = 10 * 60 * 1000;
+  var CHAR_COLOR = {'뜽하참모':'#22c55e', '뜽하총괄':'#3b82f6', '뜽하비서':'#a855f7', '뜽하신입':'#eab308'};
+  var CHAR_HAIR = {'뜽하참모':'#3f3a34', '뜽하총괄':'#2f2b28', '뜽하비서':'#4a3d36', '뜽하신입':'#38332e'};
+  var CHAR_LOUNGE = {left:75.6, top:42.8};   /* 라운지 소파·커피 코너(76%·38% 부근) 앞 바닥 */
+  var CHAR_LIFE = {timer:null, turn:0, spot:{}, nod:{}};
+  /* 활동 카드에서 바로 열 수 있는 그 AI 의 앱 주소(웹 URL이 있는 곳만). */
+  var APP_LINKS = {
+    '뜽하총괄': {label:'챗GPT 열기', href:'https://chatgpt.com'},
+    '뜽하비서': {label:'제미나이 열기', href:'https://gemini.google.com'}
+  };
   /* 폰(<=760px): 도면을 폭에 꽉 맞춰 그리고 활동 카드는 하단 시트로 띄웁니다. */
   function officeNarrow(){ return !!(window.matchMedia && window.matchMedia('(max-width:760px)').matches); }
   function openOffice(){
@@ -1336,10 +1390,12 @@
     state.membersAt = Date.now();
     loadRooms().then(function(){ renderOffice(); }).catch(function(){});
     loadMembers();
+    startCharLife();
   }
   function closeOffice(){
     if (!elOffice || elOffice.hidden) return;
     closeDeskPopover();
+    stopCharLife();
     elOffice.hidden = true;
     elOfficeScrim.hidden = true;
     if (elOfficeBtn) elOfficeBtn.setAttribute('aria-expanded', 'false');
@@ -1349,6 +1405,7 @@
     if (state.officeView === v) return;
     state.officeView = v;
     closeDeskPopover();
+    if (v === 'cards') stopCharLife(); else startCharLife();
     elOfficeBody.scrollTop = 0;
     renderOffice();
   }
@@ -1390,6 +1447,157 @@
     if (state.membersError) return {text:'불러오기 실패', idle:false, error:true};
     if (!m || !m.last_activity) return {text:'기록 없음', idle:true};
     return {text: relTime(m.last_activity), idle:false};
+  }
+
+  /* ---------- 4총사 미니 캐릭터 ---------- */
+  function charStatusOf(name){
+    if (state.membersError) return 'rest';
+    var m = agentByName(name);
+    if (!m || !m.last_activity) return 'rest';
+    var t = Date.parse(m.last_activity);
+    if (!isFinite(t)) return 'rest';
+    return (Date.now() - t <= CHAR_WORK_MS) ? 'work' : 'rest';
+  }
+  function charRoomOf(name){
+    var m = agentByName(name);
+    return (m && roomExists(m.last_room) && MAP_POS[m.last_room]) ? m.last_room : '';
+  }
+  /* 설 자리: 책상 앞옆(desk) · 최근 글 쓴 방 탁자(room) · 라운지(lounge).
+     상태가 바뀌면 자리도 자연스러운 쪽으로 돌려 놓습니다. */
+  function charSpotOf(name){
+    var st = charStatusOf(name);
+    var spot = CHAR_LIFE.spot[name];
+    if (spot !== 'desk' && spot !== 'room' && spot !== 'lounge') spot = st === 'work' ? 'desk' : 'lounge';
+    if (st === 'work' && spot === 'lounge') spot = 'desk';
+    if (st === 'rest' && spot === 'room') spot = 'lounge';
+    if (spot === 'room' && !charRoomOf(name)) spot = 'desk';
+    CHAR_LIFE.spot[name] = spot;
+    return spot;
+  }
+  function charPos(name, spot){
+    var idx = Math.max(0, AI_NAMES.indexOf(name));
+    var d = DESK_POS[name] || {left:'50%', top:'50%'};
+    var l = parseFloat(d.left), t = parseFloat(d.top);
+    if (spot === 'room'){
+      var rp = MAP_POS[charRoomOf(name)] || d;
+      return {left: parseFloat(rp.left) + [-5.6, -1.9, 1.9, 5.6][idx % 4], top: parseFloat(rp.top) + 8.6};
+    }
+    if (spot === 'lounge'){
+      var lo = [[-1.2, 0.4], [0.2, 1.1], [1.6, 0.3], [2.8, 1.3]][idx % 4];
+      return {left: CHAR_LOUNGE.left + lo[0], top: CHAR_LOUNGE.top + lo[1]};
+    }
+    /* 책상 앞·옆: 핀 글자를 가리지 않게 좌·우 바깥으로 살짝 비켜 섭니다. */
+    return {left: l + (idx % 2 === 0 ? -7.4 : 7.4), top: t + 6.6};
+  }
+  function charChip(spot, st){
+    if (spot === 'lounge') return '☕';
+    if (st !== 'work') return '';
+    return spot === 'room' ? '💬' : '⌨️';
+  }
+  function charSvg(name){
+    var c = CHAR_COLOR[name] || '#22c55e', hair = CHAR_HAIR[name] || '#3f3a34';
+    var top = '';
+    if (name === '뜽하참모'){        /* 🟢 머리 위 새싹 */
+      top = '<path d="M13 3.2c0-1.4 1.1-2.2 2.5-2.3-.1 1.5-1.2 2.3-2.5 2.3z" fill="#22c55e"/>' +
+            '<path d="M12.9 3.2c0-1.4-1.1-2.2-2.5-2.3.1 1.5 1.2 2.3 2.5 2.3z" fill="#16a34a"/>';
+    } else if (name === '뜽하비서'){ /* 🟣 단발머리 */
+      top = '<path d="M6.5 7.4v5.6c0 .8-.7 1.1-1.3.7-.9-.6-1.3-1.9-1.3-3.4 0-1.6.7-2.8 1.7-3.4z" fill="' + hair + '"/>' +
+            '<path d="M19.5 7.4v5.6c0 .8.7 1.1 1.3.7.9-.6 1.3-1.9 1.3-3.4 0-1.6-.7-2.8-1.7-3.4z" fill="' + hair + '"/>';
+    } else if (name === '뜽하신입'){ /* 🟡 삐죽 머리 */
+      top = '<path d="M14.4 2.7c1.5-1.3 3-.2 2.6 1.2" stroke="' + hair + '" stroke-width="1" fill="none" stroke-linecap="round"/>';
+    }
+    return '<svg viewBox="0 0 26 30" aria-hidden="true" focusable="false">' +
+      '<ellipse cx="13" cy="28.7" rx="6.1" ry="1.4" fill="rgba(16,24,40,.2)"/>' +
+      '<g class="cfig">' +
+        '<rect x="8.1" y="20.6" width="3.2" height="6.4" rx="1.6" fill="#3d4148"/>' +
+        '<rect x="14.7" y="20.6" width="3.2" height="6.4" rx="1.6" fill="#3d4148"/>' +
+        '<rect x="4.9" y="15.9" width="2.7" height="5.4" rx="1.35" fill="' + c + '"/>' +
+        '<rect x="18.4" y="15.9" width="2.7" height="5.4" rx="1.35" fill="' + c + '"/>' +
+        '<path d="M6.6 13.1h12.8a2.8 2.8 0 0 1 2.8 2.8v4.3a2.8 2.8 0 0 1-2.8 2.8H6.6a2.8 2.8 0 0 1-2.8-2.8v-4.3a2.8 2.8 0 0 1 2.8-2.8z" fill="' + c + '"/>' +
+        '<path d="M8.6 13.1h8.8l-.6 1.9H9.2z" fill="#fff" opacity=".35"/>' +
+        '<g class="chead">' +
+          '<circle cx="13" cy="8.4" r="7" fill="#ffe2cb"/>' +
+          '<path d="M6.3 7.9a6.7 6.7 0 0 1 13.4 0c0 1.1-.8 1.4-1.5 1-.9-.6-1.5-1.5-2.6-1.5s-1.6 1-2.6 1-1.6-1-2.6-1-1.7.9-2.6 1.5c-.7.4-1.5.1-1.5-1z" fill="' + hair + '"/>' +
+          top +
+          '<ellipse cx="10.4" cy="9.3" rx="1" ry="1.2" fill="#2b2f36"/>' +
+          '<ellipse cx="15.6" cy="9.3" rx="1" ry="1.2" fill="#2b2f36"/>' +
+          '<circle cx="8.9" cy="11" r="1" fill="#ffb3a7" opacity=".5"/>' +
+          '<circle cx="17.1" cy="11" r="1" fill="#ffb3a7" opacity=".5"/>' +
+          '<path d="M11.7 11.5q1.3 1.1 2.6 0" stroke="#b4553f" stroke-width=".8" fill="none" stroke-linecap="round"/>' +
+        '</g>' +
+      '</g>' +
+    '</svg>';
+  }
+  function charLabel(name, st){
+    return name + ' 캐릭터, ' + (st === 'work' ? '일하는 중' : '쉬는 중') + ' · 눌러서 활동 카드';
+  }
+  function officeCharsHtml(){
+    /* 멤버 상태를 모르면(조회 전·실패) 캐릭터를 그리지 않습니다. 모르는 상태를 '쉬는 중'으로 단정하지 않기 위해서입니다. */
+    if (!state.members || !state.members.length || state.membersError) return '';
+    return AI_NAMES.map(function(name){
+      var st = charStatusOf(name);
+      var spot = charSpotOf(name);
+      var p = charPos(name, spot);
+      var chip = charChip(spot, st);
+      return '<button type="button" class="ochar' + (CHAR_LIFE.nod[name] ? ' onod' : '') + '"' +
+        ' data-office-char="' + esc(name) + '" data-state="' + st + '" data-spot="' + spot + '"' +
+        ' style="left:' + p.left.toFixed(2) + '%;top:' + p.top.toFixed(2) + '%"' +
+        ' aria-label="' + esc(charLabel(name, st)) + '" title="' + esc(name + ' · ' + (st === 'work' ? '일하는 중' : '쉬는 중')) + '">' +
+        charSvg(name) +
+        '<span class="ochip' + (chip ? ' on' : '') + '" aria-hidden="true">' + chip + '</span>' +
+      '</button>';
+    }).join('');
+  }
+  /* 한 명만 다시 칠해 걷는 모습이 transition 으로 이어지게 합니다. */
+  function paintChar(name){
+    if (!elOffice) return;
+    var el = elOffice.querySelector('.ochar[data-office-char="' + name + '"]');
+    if (!el) return;
+    var st = charStatusOf(name);
+    var spot = charSpotOf(name);
+    var p = charPos(name, spot);
+    el.style.left = p.left.toFixed(2) + '%';
+    el.style.top = p.top.toFixed(2) + '%';
+    el.setAttribute('data-state', st);
+    el.setAttribute('data-spot', spot);
+    var chip = charChip(spot, st);
+    var chipEl = el.querySelector('.ochip');
+    if (chipEl){ chipEl.textContent = chip; chipEl.classList.toggle('on', !!chip); }
+    el.classList.toggle('onod', !!CHAR_LIFE.nod[name]);
+    el.setAttribute('aria-label', charLabel(name, st));
+  }
+  /* 4~6초마다 한 명씩 책상 ↔ 맡은 방 ↔ 라운지로 걸어가거나 그 자리에서 고개를 까딱입니다. */
+  function startCharLife(){
+    stopCharLife();
+    CHAR_LIFE.timer = setTimeout(charLifeTick, 4200);
+  }
+  function stopCharLife(){
+    if (CHAR_LIFE.timer){ clearTimeout(CHAR_LIFE.timer); CHAR_LIFE.timer = null; }
+    CHAR_LIFE.turn = 0;
+    AI_NAMES.forEach(function(n){ CHAR_LIFE.nod[n] = false; });
+  }
+  function charLifeTick(){
+    CHAR_LIFE.timer = null;
+    if (!elOffice || elOffice.hidden || state.officeView === 'cards') return;
+    var name = AI_NAMES[CHAR_LIFE.turn % AI_NAMES.length];
+    CHAR_LIFE.turn++;
+    var st = charStatusOf(name);
+    var spots = st === 'work'
+      ? (charRoomOf(name) ? ['desk', 'room'] : ['desk'])
+      : ['desk', 'lounge'];
+    var cur = charSpotOf(name);
+    AI_NAMES.forEach(function(n){ CHAR_LIFE.nod[n] = false; });
+    if (CHAR_LIFE.turn % 7 === 0){
+      /* 가끔은 자리를 옮기지 않고 고개만 까딱입니다. */
+      CHAR_LIFE.nod[name] = true;
+      paintChar(name);
+      var nodEl = elOffice.querySelector('.ochar[data-office-char="' + name + '"]');
+      setTimeout(function(){ CHAR_LIFE.nod[name] = false; if (nodEl && nodEl.isConnected) nodEl.classList.remove('onod'); }, 950);
+    } else {
+      CHAR_LIFE.spot[name] = spots[(spots.indexOf(cur) + 1) % spots.length] || 'desk';
+      paintChar(name);
+    }
+    CHAR_LIFE.timer = setTimeout(charLifeTick, document.hidden ? 2500 : 4000 + (CHAR_LIFE.turn % 3) * 700);
   }
   function renderOffice(){
     if (!elOffice || elOffice.hidden) return;
@@ -1498,10 +1706,10 @@
           '<button type="button" class="opin obosspin" data-office-room="general" style="left:' + MAP_POS.boss.left + ';top:' + MAP_POS.boss.top + '" title="승하 대표실 — 누르면 # 전체 회의실로 이동" aria-label="승하 대표실, 누르면 # 전체 회의실로 이동">' +
             '<span class="pih" aria-hidden="true">👑</span><span class="pit">승하 대표실</span>' +
           '</button>' +
-          rooms + desks +
+          rooms + desks + officeCharsHtml() +
         '</div>' +
       '</div>' +
-      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>👑 승하 대표실</b> 누르면 # 전체 회의실로 이동</span><span><b>책상 핀</b> 누르면 활동 카드</span></div>';
+      '<div class="omap-hint"><span><b>방 핀</b> 누르면 그 방으로 이동</span><span><b>👑 승하 대표실</b> 누르면 # 전체 회의실로 이동</span><span><b>책상 핀·미니 캐릭터</b> 누르면 활동 카드</span></div>';
     if (state.officePop) openDeskPopover(state.officePop, null, true);
   }
 
@@ -1541,6 +1749,10 @@
             ? '<button type="button" data-pop-visit="' + esc(name) + '">마지막 방 가기</button>'
             : '<button type="button" disabled>이동할 방 없음</button>') +
         '</div>' +
+        (APP_LINKS[name]
+          ? '<a class="popen" href="' + esc(APP_LINKS[name].href) + '" target="_blank" rel="noopener">' +
+              esc(APP_LINKS[name].label) + ' <span aria-hidden="true">↗</span></a>'
+          : '') +
       '</div>');
     state.officePop = name;
     if (keepScroll || narrow) return;
@@ -1585,6 +1797,13 @@
       var name = desk.getAttribute('data-office-desk');
       if (state.officeView === 'cards') visitDesk(name);
       else openDeskPopover(name, desk);
+      return;
+    }
+    var ch = t.closest('[data-office-char]');
+    if (ch){
+      /* 책상 핀과 같은 활동 카드를 엽니다(미니 캐릭터를 눌렀을 때도). */
+      var cn = ch.getAttribute('data-office-char');
+      openDeskPopover(cn, elOfficeBody.querySelector('.odeskpin[data-office-desk="' + cn + '"]'));
       return;
     }
     var room = t.closest('[data-office-room]');
