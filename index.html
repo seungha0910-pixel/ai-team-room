@@ -1346,6 +1346,9 @@
     elMessages.innerHTML = '';
     renderRooms();
     loadRooms().catch(function(){});
+    /* 이전 방에서 기다리던 메시지 요청은 버리고, 새 방은 바로 불러온다. */
+    state.loading = false;
+    loadSeq++;
     loadMessages(true);
   }
   $('menuBtn').addEventListener('click', function(){ document.body.classList.toggle('nav-open'); });
@@ -2224,28 +2227,64 @@
     applyReadMarks();
     scrollBottom(false);
   }
+  /* @test-begin message-merge */
+  /* 이미 가진 id 는 버리고 '새 글'만 골라 낸다.
+     after= 폴링 응답이 방금 send() 로 붙인 글을 다시 물고 오는 경우가 여기로 들어오고,
+     같은 응답 안에 같은 id 가 두 번 실려 와도 한 번만 남는다. */
+  function newMessages(existing, list){
+    var seen = {}, out = [], i;
+    existing = existing || [];
+    list = list || [];
+    for (i = 0; i < existing.length; i++){
+      if (existing[i] && existing[i].id != null) seen[String(existing[i].id)] = true;
+    }
+    for (i = 0; i < list.length; i++){
+      var m = list[i];
+      if (!m || m.id == null) continue;
+      var k = String(m.id);
+      if (seen[k]) continue;
+      seen[k] = true;
+      out.push(m);
+    }
+    return out;
+  }
+  /* 마지막으로 본 id 는 앞으로만 간다. 늦게 온 응답이 지나간 번호로 되돌리지 않게. */
+  function nextLastId(current, list){
+    var max = Number(current) || 0;
+    list = list || [];
+    for (var i = 0; i < list.length; i++){
+      var id = Number(list[i] && list[i].id);
+      if (id > max) max = id;
+    }
+    return max;
+  }
+  /* @test-end message-merge */
+  /* @test-begin appendMessages */
   function appendMessages(list, force){
-    if (!list.length) return;
+    var fresh = newMessages(state.messages, list);
+    if (!fresh.length) return [];          /* 이미 다 그린 글이면 DOM 도 상태도 그대로 둔다 */
     var stick = force || nearBottom();
     var prevDay = state.messages.length ? kstDay(state.messages[state.messages.length - 1].created_at) : '';
     var html = '';
-    list.forEach(function(m){
+    fresh.forEach(function(m){
       html += msgHtml(m, prevDay);
       prevDay = kstDay(m.created_at);
     });
     var emptyEl = elMessages.querySelector('.empty');
     if (emptyEl) emptyEl.remove();
     elMessages.insertAdjacentHTML('beforeend', html);
-    state.messages = state.messages.concat(list);
+    state.messages = state.messages.concat(fresh);
     applyReadMarks();
     if (stick){
       scrollBottom(true);
       clearUnseen();
     } else {
-      unseen += list.length;
+      unseen += fresh.length;
       updateNewMsg();
     }
+    return fresh;
   }
+  /* @test-end appendMessages */
   /* 웹 화면(승하)의 읽은 위치도 남긴다. 방을 바꾼 뒤 늦게 온 응답은 버린다. */
   function markReadOnServer(id){
     if (!id || id <= state.markedId) return;
@@ -2265,23 +2304,35 @@
       syncBadge();
     }).catch(function(){});
   }
+  /* 방마다 마지막으로 요청한 회차. 늦게 온 응답을 구분하는 데 쓴다. */
+  var loadSeq = 0;
+  /* @test-begin loadMessages */
   function loadMessages(initial){
     if (state.loading) return Promise.resolve();
     state.loading = true;
-    var q = '/api/rooms/' + encodeURIComponent(state.room) + '/messages?limit=60' + (state.lastId ? '&after=' + state.lastId : '');
+    var seq = ++loadSeq;
+    var slug = state.room;                       /* 요청을 시작한 방. 응답이 늦게 와도 이 방 것만 반영한다 */
+    var wasInitial = !!initial && !state.lastId;
+    var q = '/api/rooms/' + encodeURIComponent(slug) + '/messages?limit=60' + (state.lastId ? '&after=' + state.lastId : '');
     return api(q).then(function(d){
+      if (seq !== loadSeq || slug !== state.room){
+        /* 방을 바꿨거나 더 새 요청이 있으면 이 응답은 버린다(화면·lastId 를 건드리지 않는다). */
+        if (seq === loadSeq) state.loading = false;
+        return;
+      }
       var list = d.messages || [];
       if (d.reads) state.reads = d.reads;
       var appended = 0;
-      if (initial && !state.lastId){
-        state.messages = list;
-        state.lastId = list.length ? list[list.length - 1].id : 0;
+      if (wasInitial){
+        /* 맨 처음(또는 방 전환 직후)엔 응답으로 새로 그리되, 그 사이 보낸 글은 잃지 않는다. */
+        var pending = newMessages(list, state.messages);
+        state.messages = newMessages([], list).concat(pending);
+        state.lastId = nextLastId(0, state.messages);
         renderAll();
-        appended = list.length;
+        appended = state.messages.length;
       } else if (list.length){
-        state.lastId = list[list.length - 1].id;
-        appendMessages(list);
-        appended = list.length;
+        appended = appendMessages(list).length;
+        state.lastId = nextLastId(state.lastId, list);
       } else {
         applyReadMarks();
       }
@@ -2292,12 +2343,13 @@
            - 폴링으로 새 글이 왔는데 지금 맨 아래를 보고 있을 때
            - 창에 돌아와 새 글을 받았을 때
            위로 올려 지난 글을 보는 중이면 올리지 않고, 스크롤로 맨 아래에 닿을 때 올린다. */
-        if (initial || (appended > 0 && canMarkRead())) markReadOnServer(state.lastId);
+        if (wasInitial || (appended > 0 && canMarkRead())) markReadOnServer(state.lastId);
       }
       updateRoomHeader();
       setStatus(true, '연결됨 · ' + kstTime(new Date().toISOString()));
       state.loading = false;
     }).catch(function(err){
+      if (seq !== loadSeq) return;             /* 버린 요청의 실패로 지금 요청 상태를 건드리지 않는다 */
       state.loading = false;
       if (err.status === 401){
         if (state.timer){ clearInterval(state.timer); state.timer = null; }
@@ -2308,6 +2360,7 @@
       setStatus(false, '연결 끊김 · 재시도 중');
     });
   }
+  /* @test-end loadMessages */
   /* ---------- 복사 ---------- */
   function fallbackCopy(text){
     try {
@@ -2501,15 +2554,17 @@
     if (state.attachment) payload.attachment = state.attachment;
     closeMention();
     closePlus();
-    api('/api/rooms/' + encodeURIComponent(state.room) + '/messages', {method:'POST', body: JSON.stringify(payload)})
+    var slug = state.room;
+    api('/api/rooms/' + encodeURIComponent(slug) + '/messages', {method:'POST', body: JSON.stringify(payload)})
       .then(function(d){
         elInput.value = '';
         autosize();
         state.replyTo = null; elReplyBar.hidden = true;
         clearAttachment();
-        if (d.message && d.message.id > state.lastId){
-          state.lastId = d.message.id;
-          appendMessages([d.message], true);
+        /* 보내는 사이 방을 바꿨으면 그 글은 원래 방에만 두고 이 화면엔 붙이지 않는다. */
+        if (slug === state.room && d.message){
+          if (d.message.id > state.lastId) state.lastId = d.message.id;
+          appendMessages([d.message], true);   /* 폴링이 먼저 가져온 글이면 아무것도 안 한다 */
           markReadOnServer(d.message.id);
         }
         loadRooms().catch(function(){});
