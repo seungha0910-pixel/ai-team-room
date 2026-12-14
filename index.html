@@ -2600,6 +2600,7 @@
     elSend.disabled = !ready || state.sending;
     elSend.classList.toggle('ready', ready && !state.sending);
   }
+  /* @test-begin input-keys */
   /* ---------- 키보드: PC 는 Enter 바로 전송, 폰은 Enter 줄바꿈 ---------- */
   /* 마우스·정밀 포인터가 있는 PC 에서만 Enter 로 바로 보낸다.
      터치(거친 포인터) 기기에서는 지금처럼 Enter = 줄바꿈, ↑ 버튼 = 전송. */
@@ -2612,17 +2613,50 @@
     } catch (err) {}
     return window.innerWidth >= 768;
   }
-  /* 한글 조합 중 Enter 는 '조합 확정'용이다. 여기서 보내면 끝 글자가 잘리거나 두 번 나간다.
-     브라우저마다 확정 Enter 의 신호가 달라서(isComposing · keyCode 229 · 조합 직후 keydown)
-     셋 다 막고, 조합이 끝난 직후 60ms 의 Enter 도 조합 확정으로 본다. */
-  var ime = { composing: false, endedAt: 0 };
-  elInput.addEventListener('compositionstart', function(){ ime.composing = true; });
-  elInput.addEventListener('compositionend', function(){ ime.composing = false; ime.endedAt = Date.now(); });
-  function imeEnter(e){
-    return !!(e.isComposing || e.keyCode === 229 || ime.composing || Date.now() - ime.endedAt < 60);
+  /* 한글은 조합 중 Enter 로 글자를 확정한다. 그 Enter 를 그냥 흘리면 확정과 함께
+     줄바꿈이 남아 전송이 안 되고 칸만 벌어진다. 브라우저마다 확정 신호가 달라서
+     (isComposing · keyCode 229 · 조합이 끝난 직후 60ms 의 keydown) 셋 다 '조합 확정'으로
+     보고, 글자가 확정된 다음에 한 번만 보낸다. */
+  var IME_TAIL_MS = 60;
+  var ime = { composing:false, endedAt:0, pending:'', pendingAt:0, sentAt:0 };
+
+  function isEnter(e){
+    return e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
   }
-  elInput.addEventListener('keydown', function(e){
-    if (mention.open && !e.isComposing){
+  function imeComposing(e){
+    return !!(e.isComposing || e.keyCode === 229 || ime.composing);
+  }
+  /* 조합이 막 끝난 직후(60ms)에 들어온 Enter 도 조합 확정으로 본다. */
+  function imeTail(e){
+    return !imeComposing(e) && ime.endedAt > 0 && (Date.now() - ime.endedAt) < IME_TAIL_MS;
+  }
+  /* 조합 확정 Enter 가 혹시 남긴 끝 줄바꿈 한 개만 걷어 낸다. */
+  function dropTailNewline(){
+    var v = elInput.value;
+    if (v && v.slice(-1) === '\n' && v.slice(-2) !== '\n\n') elInput.value = v.slice(0, -1);
+  }
+  /* 조합이 끝난 다음 실제로 할 일. 멘션 후보를 고르던 중이었으면 고르고, 아니면 보낸다. */
+  function runPendingEnter(){
+    var act = ime.pending;
+    ime.pending = '';
+    if (!act) return;
+    if (act === 'pick' && mention.open && mention.items.length){
+      dropTailNewline();
+      pickMention(mention.index);
+      return;
+    }
+    sendFromKeyboard();
+  }
+  function sendFromKeyboard(){
+    if (Date.now() - ime.sentAt < 80) return;   /* 확정 Enter 가 두 번 와도 한 번만 나간다 */
+    ime.sentAt = Date.now();
+    dropTailNewline();
+    closeMention();
+    send(true);
+  }
+  function handleInputKeydown(e){
+    /* 1) @멘션 팝업: 후보가 있을 때만 Enter·Tab 으로 고른다. */
+    if (mention.open && !imeComposing(e)){
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
         e.preventDefault();
         if (mention.items.length){
@@ -2634,26 +2668,55 @@
         }
         return;
       }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)){
-        e.preventDefault();
-        if (mention.items.length) pickMention(mention.index);
-        else closeMention();
+      if (e.key === 'Escape'){ e.preventDefault(); closeMention(); return; }
+      if (e.key === 'Tab'){
+        if (mention.items.length){ e.preventDefault(); pickMention(mention.index); return; }
+        closeMention();
         return;
       }
-      if (e.key === 'Escape'){ e.preventDefault(); closeMention(); return; }
+      if (isEnter(e) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){
+        if (mention.items.length){ e.preventDefault(); pickMention(mention.index); return; }
+        closeMention();          /* 후보가 없으면 팝업만 닫고 아래 전송 분기로 내려간다 */
+      }
     }
-    if (e.key !== 'Enter') return;
-    if (imeEnter(e)) return;                 /* 한글 조합 중·직후 Enter 는 브라우저에 맡긴다 */
-    if (e.ctrlKey || e.metaKey){             /* Ctrl/Cmd+Enter 는 어디서나 전송 */
-      if (!e.altKey){ e.preventDefault(); closeMention(); send(true); }
+    if (!isEnter(e)) return;
+
+    if (e.ctrlKey || e.metaKey){               /* Ctrl/Cmd+Enter 는 어디서나 전송 */
+      if (!e.altKey){ e.preventDefault(); sendFromKeyboard(); }
       return;
     }
-    if (e.shiftKey || e.altKey) return;      /* Shift+Enter = 줄바꿈 */
-    if (!pcKeyboard()) return;               /* 폰·태블릿은 Enter = 줄바꿈 그대로 */
+    if (!pcKeyboard() || e.shiftKey || e.altKey) return;  /* 폰·Shift+Enter = 줄바꿈 그대로 */
+
+    /* 2) 한글 조합 중 Enter: 조합 확정용이니 줄바꿈을 막고, 확정된 뒤에 보낸다. */
+    if (imeComposing(e)){
+      e.preventDefault();
+      ime.pending = (mention.open && mention.items.length) ? 'pick' : 'send';
+      ime.pendingAt = Date.now();
+      /* compositionend 가 늦게 오는 브라우저를 위한 안전망 */
+      setTimeout(function(){
+        if (ime.pending && !ime.composing) runPendingEnter();
+      }, IME_TAIL_MS + 60);
+      return;
+    }
+    /* 3) 조합이 막 끝난 Enter: 줄바꿈으로 흘리지 않고 바로 보낸다. */
+    if (imeTail(e)){ e.preventDefault(); sendFromKeyboard(); return; }
+
     e.preventDefault();
-    closeMention();
-    send(true);
+    sendFromKeyboard();
+  }
+  elInput.addEventListener('compositionstart', function(){
+    ime.composing = true;
+    ime.endedAt = 0;
+    ime.pending = '';                          /* 지난 조합의 확정 대기가 남아 있으면 지운다 */
   });
+  elInput.addEventListener('compositionend', function(){
+    ime.composing = false;
+    ime.endedAt = Date.now();
+    if (!ime.pending) return;
+    setTimeout(runPendingEnter, 0);            /* 글자가 입력창에 확정된 다음에 보낸다 */
+  });
+  elInput.addEventListener('keydown', handleInputKeydown);
+  /* @test-end input-keys */
   elInput.addEventListener('input', function(){
     autosize();
     detectMention();

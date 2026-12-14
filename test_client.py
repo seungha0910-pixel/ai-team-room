@@ -15,6 +15,12 @@ newMessages · nextLastId · appendMessages · loadMessages 원문을 마커
   - lastId 는 뒤로 가지 않는다(늦은 응답이 지나간 번호로 되돌리지 않음)
   - 방을 바꾼 뒤 늦게 온 이전 방 응답은 화면·lastId 를 건드리지 않는다
   - 초기 응답 도착 전에 보낸 글은 잃지 않고, 초기 응답에 들어 있으면 중복되지 않는다
+  - @멘션 후보가 없을 때 PC 에서 Enter 를 누르면 팝업만 닫고 전송된다(줄바꿈 안 남음)
+  - @멘션 후보가 있을 때는 Enter 로 멘션을 고르고 전송하지 않는다
+  - 한글 조합 중(isComposing·keyCode 229) Enter 는 줄바꿈 대신 조합 확정 뒤 1회 전송된다
+  - 조합이 끝난 직후 60ms 안의 Enter 도 전송되고, 두 번 눌러도 한 번만 나간다
+  - 전송이 실패해도 입력창 끝에 쓸모없는 줄바꿈이 남지 않는다
+  - 폰(거친 포인터)의 Enter 는 그대로 줄바꿈이다
 """
 import json
 import os
@@ -97,6 +103,79 @@ function updateRoomHeader(){}
 function setStatus(){}
 function openGate(){}
 function ids(){ return state.messages.map(function(m){ return m.id; }).join(','); }
+
+/* ---- 키보드 테스트용: 가짜 시계 · 타이머 · 입력창 · 멘션 팝업 ---- */
+var timers = [];
+globalThis.setTimeout = function(fn, ms){ timers.push({fn:fn, ms:ms || 0}); return timers.length; };
+function flushTimers(){
+  var guard = 0;
+  while (timers.length && guard++ < 50){ timers.shift().fn(); }
+}
+var viewport = 'pc';
+var window = {
+  innerWidth: 1280,
+  matchMedia: function(q){
+    if (q === '(hover: hover) and (pointer: fine)') return {matches: viewport === 'pc'};
+    if (q === '(pointer: coarse)') return {matches: viewport !== 'pc'};
+    return {matches: false};
+  }
+};
+function FakeInput(){
+  this.value = '';
+  this.selectionStart = null;
+  this.style = {};
+  this.scrollHeight = 20;
+  this.handlers = {};
+}
+FakeInput.prototype.addEventListener = function(type, fn){
+  (this.handlers[type] = this.handlers[type] || []).push(fn);
+};
+FakeInput.prototype.fire = function(type, ev){
+  (this.handlers[type] || []).forEach(function(fn){ fn(ev || {}); });
+};
+FakeInput.prototype.focus = function(){};
+FakeInput.prototype.blur = function(){};
+FakeInput.prototype.setSelectionRange = function(){ this.selectionStart = arguments[0]; };
+var elInput = new FakeInput();
+var mention = {open:false, query:'', index:0, start:-1, items:[], keepUntil:0};
+var elMentionPop = {hidden:true, innerHTML:'', querySelector:function(){ return null; }};
+function renderMention(){}
+function closeMention(){ mention.open = false; mention.start = -1; elMentionPop.hidden = true; }
+var pickCalls = [];
+function pickMention(i){ pickCalls.push(i); closeMention(); }
+var sendCalls = [];
+var sendMode = 'ok';                    /* 'ok' | 'fail' */
+function send(viaKeyboard){
+  sendCalls.push({content: elInput.value, via: viaKeyboard});
+  if (sendMode === 'ok') elInput.value = '';
+}
+/* 브라우저 흉내: 막지 않은 Enter 는 입력창에 줄바꿈을 넣는다. */
+function keydown(ev){
+  var e = {key:'', code:'', keyCode:13, isComposing:false, shiftKey:false, altKey:false,
+           ctrlKey:false, metaKey:false, defaultPrevented:false,
+           preventDefault: function(){ this.defaultPrevented = true; }};
+  for (var k in ev) if (Object.prototype.hasOwnProperty.call(ev, k)) e[k] = ev[k];
+  elInput.fire('keydown', e);
+  var enter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+  if (enter && !e.defaultPrevented && !e.isComposing) elInput.value += '\n';
+  return e;
+}
+var clock = 1000000;
+var realNow = Date.now;
+Date.now = function(){ return clock; };
+function resetKeys(){
+  clock += 10000;
+  elInput.value = '';
+  mention.open = false; mention.query = ''; mention.index = 0; mention.start = -1; mention.items = [];
+  elMentionPop.hidden = true;
+  viewport = 'pc';
+  sendMode = 'ok';
+  sendCalls.length = 0;
+  pickCalls.length = 0;
+  timers.length = 0;
+  ime.composing = false; ime.endedAt = 0; ime.pending = ''; ime.pendingAt = 0; ime.sentAt = 0;
+}
+function lastSend(){ return sendCalls.length ? sendCalls[sendCalls.length - 1].content : null; }
 function reset(){
   state.room = 'general';
   state.messages = [];
@@ -228,11 +307,99 @@ TESTS = r"""
   state.messages.forEach(function(m){ if (seen[m.id]) dup.push(m.id); seen[m.id] = true; });
   ok('state 에 중복 id 없음', dup.length === 0, dup.join(','));
 
+  /* ---------- 9. @멘션 팝업이 열려 있을 때 Enter ---------- */
+  /* 후보가 없으면(“맞는 이름이 없어요”) 팝업만 닫고 그대로 전송된다. */
+  resetKeys();
+  elInput.value = '@없는이름';
+  mention.open = true; mention.items = []; elMentionPop.hidden = false;
+  keydown({key:'Enter', code:'Enter', keyCode:13});
+  ok('멘션 후보 없음 + PC Enter: 팝업 닫힘', mention.open === false && elMentionPop.hidden === true);
+  ok('멘션 후보 없음 + PC Enter: 전송 1회', sendCalls.length === 1 && lastSend() === '@없는이름', JSON.stringify(sendCalls));
+  ok('멘션 후보 없음 + PC Enter: 줄바꿈 안 남음', elInput.value.indexOf('\n') === -1, JSON.stringify(elInput.value));
+
+  /* 후보가 있으면 Enter 는 멘션 선택이다(전송하면 안 된다). */
+  resetKeys();
+  elInput.value = '@뜽';
+  mention.open = true; mention.items = [{name:'뜽하'}]; mention.index = 0; elMentionPop.hidden = false;
+  keydown({key:'Enter', code:'Enter', keyCode:13});
+  ok('멘션 후보 있음 + Enter: 멘션 선택', pickCalls.length === 1 && pickCalls[0] === 0);
+  ok('멘션 후보 있음 + Enter: 전송 안 함', sendCalls.length === 0, JSON.stringify(sendCalls));
+
+  /* ---------- 10. 한글 IME 조합 중 Enter → 조합 확정 뒤 전송 ---------- */
+  resetKeys();
+  elInput.value = '안녕';
+  ime.composing = true;
+  keydown({key:'Process', code:'Enter', keyCode:229, isComposing:true});
+  ok('조합 중 Enter: 줄바꿈 안 들어감', elInput.value.indexOf('\n') === -1, JSON.stringify(elInput.value));
+  ok('조합 중 Enter: 아직 전송 안 함', sendCalls.length === 0, JSON.stringify(sendCalls));
+  /* 브라우저가 조합을 확정하면 compositionend 가 온다. */
+  elInput.fire('compositionend', {});
+  flushTimers();
+  ok('조합 확정 뒤 전송 1회', sendCalls.length === 1 && lastSend() === '안녕', JSON.stringify(sendCalls));
+  ok('조합 확정 뒤 입력창 비움', elInput.value === '', JSON.stringify(elInput.value));
+
+  /* 조합은 끝났는데 브라우저가 확정 Enter 를 한 번 더 쏘는 경우 → 두 번 보내지 않는다. */
+  resetKeys();
+  elInput.value = '반가';
+  ime.composing = true;
+  keydown({key:'Enter', code:'Enter', keyCode:13, isComposing:true});
+  elInput.fire('compositionend', {});
+  keydown({key:'Enter', code:'Enter', keyCode:13});     /* 같은 확정 Enter 의 두 번째 신호 */
+  flushTimers();
+  ok('조합 확정 Enter 중복 신호: 전송 1회', sendCalls.length === 1 && lastSend() === '반가', JSON.stringify(sendCalls));
+
+  /* ---------- 11. compositionend 직후 60ms 안의 Enter ---------- */
+  resetKeys();
+  elInput.value = '고마워';
+  elInput.fire('compositionstart', {});
+  elInput.fire('compositionend', {});          /* 조합 끝 · endedAt = now */
+  ok('조합 직후 상태', ime.composing === false && ime.endedAt === clock, ime.endedAt + '/' + clock);
+  keydown({key:'Enter', code:'Enter', keyCode:13, isComposing:false});   /* 60ms 안 */
+  ok('조합 직후 Enter: 바로 전송 1회', sendCalls.length === 1 && lastSend() === '고마워', JSON.stringify(sendCalls));
+  ok('조합 직후 Enter: 줄바꿈 안 남음', elInput.value === '', JSON.stringify(elInput.value));
+  /* 60ms 안에 한 번 더 눌러도 또 나가면 안 된다. */
+  clock += 30;
+  elInput.value = '고마워';
+  keydown({key:'Enter', code:'Enter', keyCode:13, isComposing:false});
+  ok('조합 직후 연속 Enter: 중복 전송 없음', sendCalls.length === 1, JSON.stringify(sendCalls));
+  ok('조합 직후 연속 Enter: 줄바꿈도 없음', elInput.value.indexOf('\n') === -1, JSON.stringify(elInput.value));
+
+  /* ---------- 12. 브라우저가 줄바꿈을 넣었거나 전송이 실패해도 끝 \n 은 남기지 않는다 ---------- */
+  resetKeys();
+  sendMode = 'fail';
+  elInput.value = '잘자';
+  ime.composing = true;
+  keydown({key:'Process', code:'Enter', keyCode:229, isComposing:true});
+  elInput.value += '\n';                        /* 그래도 넣는 브라우저 */
+  elInput.fire('compositionend', {});
+  flushTimers();
+  ok('전송 실패해도 보낸 내용은 깨끗함', sendCalls.length === 1 && lastSend() === '잘자', JSON.stringify(sendCalls));
+  ok('전송 실패해도 끝 줄바꿈은 정리', elInput.value === '잘자', JSON.stringify(elInput.value));
+
+  /* ---------- 13. 회귀: 폰·Shift+Enter 는 그대로 줄바꿈 ---------- */
+  resetKeys();
+  viewport = 'phone';
+  elInput.value = '안녕';
+  keydown({key:'Enter', code:'Enter', keyCode:13});
+  ok('폰 Enter: 전송 안 하고 줄바꿈', sendCalls.length === 0 && elInput.value === '안녕\n', JSON.stringify(elInput.value));
+
+  resetKeys();
+  elInput.value = '안녕';
+  keydown({key:'Enter', code:'Enter', keyCode:13, shiftKey:true});
+  ok('PC Shift+Enter: 줄바꿈', sendCalls.length === 0 && elInput.value === '안녕\n', JSON.stringify(elInput.value));
+
+  resetKeys();
+  elInput.value = '안녕';
+  keydown({key:'Enter', code:'Enter', keyCode:13});
+  ok('PC Enter: 전송', sendCalls.length === 1 && lastSend() === '안녕' && elInput.value === '', JSON.stringify(sendCalls));
+
+  Date.now = realNow;
   globalThis.__out = results;
 })().catch(function(e){ globalThis.__out = [{name:'EXCEPTION', ok:false, extra:String((e && e.stack) || e)}]; });
 """
 
-SRC = PRELUDE + "\n" + extract("message-merge") + "\n" + extract("appendMessages") + "\n" + extract("loadMessages") + "\n" + TESTS
+SRC = (PRELUDE + "\n" + extract("message-merge") + "\n" + extract("appendMessages")
+       + "\n" + extract("loadMessages") + "\n" + extract("input-keys") + "\n" + TESTS)
 ctx = MiniRacer()
 ctx.eval(SRC)
 out = json.loads(ctx.eval("JSON.stringify(globalThis.__out || [])"))
