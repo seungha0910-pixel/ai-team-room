@@ -475,6 +475,29 @@ TESTS = r"""
   r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content:'다른 문장'}}), env);
   ok('different text not deduped', r.status===201, r.status);
 
+  // 35b. 본문 글자 수 한도 — 20,000자는 그대로 저장되고 20,001자는 400
+  var long20k = new Array(20001).join('가');            // 정확히 20000자
+  var long20k1 = long20k + '가';                        // 20001자
+  ok('limit fixture 20000', long20k.length === 20000 && long20k1.length === 20001, long20k.length + '/' + long20k1.length);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content: long20k}}), env);
+  var longPosted = JSON.parse(r.body);
+  ok('20000자 허용', r.status===201 && longPosted.message && longPosted.message.content.length===20000, r.status + ' len=' + (longPosted.message ? longPosted.message.content.length : 'none'));
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/rooms/general/messages', {method:'POST', headers:{authorization:'Bearer legacy-shared-key'}, body:{sender:'뜽하참모', content: long20k1}}), env);
+  var longRejected = JSON.parse(r.body);
+  ok('20001자 거부', r.status===400 && longRejected.message === 'content 는 20000자까지 가능합니다.', r.status + ' ' + longRejected.message);
+  ok('20001자 저장 안 됨', rawDb.messages.filter(function(m){return m.content.length===20001;}).length===0, 'rows=' + rawDb.messages.length);
+
+  // 35c. MCP·문서 안내에도 20000자가 적혀 있다
+  r = await __handler.fetch(makeReq('https://x.pages.dev/mcp', {method:'POST', headers:{authorization:'Bearer ' + pallyToken}, body:{jsonrpc:'2.0', id:21, method:'tools/list'}}), env);
+  var tl2 = JSON.parse(r.body);
+  var sendTool = (tl2.result.tools||[]).filter(function(t){return t.name==='send_room_message';})[0];
+  ok('mcp schema 20000', sendTool && /20000/.test(sendTool.inputSchema.properties.content.description), sendTool && sendTool.inputSchema.properties.content.description);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/api/docs', {headers:{authorization:'Bearer legacy-shared-key'}}), env);
+  ok('docs 20000', r.status === 200 && /1~20000자/.test(String(r.body)) && !/4000자/.test(String(r.body)), r.status);
+  r = await __handler.fetch(makeReq('https://x.pages.dev/mcp', {method:'POST', headers:{authorization:'Bearer ' + pallyToken}, body:{jsonrpc:'2.0', id:22, method:'tools/call', params:{name:'send_room_message', arguments:{room:'general', content: long20k1}}}}), env);
+  var mcpLong = JSON.parse(r.body);
+  ok('mcp 20001자 거부', mcpLong.result && mcpLong.result.isError === true && /20000자/.test(mcpLong.result.content[0].text), r.body.slice(0,140));
+
   // 36. /api/rooms 가 내 읽음 위치와 안 읽은 글 수를 정확히 준다
   var rl = JSON.parse((await __handler.fetch(makeReq('https://x.pages.dev/api/rooms', {headers:{authorization:'Bearer legacy-shared-key'}}), env)).body);
   var gen = rl.rooms.filter(function(x){return x.slug==='general';})[0];

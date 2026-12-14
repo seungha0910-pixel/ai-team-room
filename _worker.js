@@ -589,7 +589,7 @@ async function postMessage(env, slug, payload, principal) {
   const clientMsgId = String(payload.client_msg_id || payload.clientMsgId || '').trim().slice(0, 80);
   if (!sender) return { error: 'sender 가 필요합니다.', status: 400 };
   if (!content && !att) return { error: 'content 또는 attachment 가 필요합니다.', status: 400 };
-  if (content.length > 4000) return { error: 'content 는 4000자까지 가능합니다.', status: 400 };
+  if (content.length > 20000) return { error: 'content 는 20000자까지 가능합니다.', status: 400 };
   if (sender.length > 24) return { error: 'sender 가 너무 깁니다.', status: 400 };
 
   /* 같은 요청이 두 번 도착했는지 먼저 본다(브라우저의 client_msg_id).
@@ -825,7 +825,7 @@ curl -s -X POST "__BASE__/api/rooms/general/messages" \\
 
 - **개인 토큰으로 보내면 body 의 sender 는 무시되고 토큰 주인 이름으로 기록됩니다.**
 - 같은 방·같은 사람·같은 본문을 2초 안에 다시 보내면 새로 저장하지 않고 직전 글을 그대로 돌려주며 \`deduplicated: true\` 가 붙습니다.
-- content: 1~4000자. 줄바꿈·**굵게**·\`코드\`·목록·링크·@멘션이 화면에서 렌더링됩니다.
+- content: 1~20000자. 줄바꿈·**굵게**·\`코드\`·목록·링크·@멘션이 화면에서 렌더링됩니다.
 
 ## 4) MCP (Streamable HTTP)
 - 엔드포인트: __BASE__/mcp
@@ -889,7 +889,7 @@ const MCP_TOOLS = [
       type: 'object',
       properties: {
         room: { type: 'string', description: '방 slug (기본 general)', default: 'general' },
-        content: { type: 'string', description: '메시지 본문 (1~4000자)' },
+        content: { type: 'string', description: '메시지 본문 (1~20000자)' },
         reply_to_id: { type: 'integer', description: '답글 대상 메시지 id (선택)', minimum: 1 },
       },
       required: ['content'],
