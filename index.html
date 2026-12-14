@@ -319,12 +319,27 @@
   .replybar[hidden]{display:none}
   .replybar .x{margin-left:auto;background:transparent;border:0;color:var(--muted);font-size:16px;line-height:1}
   .attachbar{
-    display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:8px;
-    background:var(--surface-2);border:1px solid var(--line);border-radius:9px;font-size:12px;color:var(--muted);
+    display:flex;align-items:flex-start;gap:7px;padding:7px 8px 7px 10px;margin-bottom:8px;
+    background:var(--surface-2);border:1px solid var(--line);border-radius:10px;font-size:12px;color:var(--muted);
   }
   .attachbar[hidden]{display:none}
-  .attachbar b{color:var(--text-2);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .attachbar .x{margin-left:auto;background:transparent;border:0;color:var(--muted);font-size:16px;line-height:1;cursor:pointer}
+  .attachbar .att-ic{flex:0 0 auto;line-height:20px}
+  /* 첨부가 여러 개면 칩으로 늘어놓고, 자리가 모자라면 줄을 바꾼다(360px 폭에서도 안 깨지게). */
+  .att-chips{
+    display:flex;flex-wrap:wrap;gap:5px;flex:1 1 auto;min-width:0;
+    max-height:76px;overflow-y:auto;overscroll-behavior:contain;
+  }
+  .att-chip{
+    display:inline-flex;align-items:center;gap:5px;max-width:100%;min-width:0;
+    padding:2px 3px 2px 8px;background:#ffffff;border:1px solid var(--line);border-radius:8px;color:var(--text-2);
+  }
+  .att-chip b{font-weight:600;min-width:0;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .att-chip .sz{flex:0 0 auto;color:var(--muted);font-size:11px}
+  .att-chip .x{
+    flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:50%;
+    background:transparent;color:var(--muted);font-size:14px;line-height:1;cursor:pointer;
+  }
+  .att-chip .x:hover{background:rgba(16,24,40,.08);color:#18181b}
   /* 파일을 끌어다 놓는 동안만 채팅 영역 위에 뜨는 안내 */
   .dropzone{
     position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
@@ -838,8 +853,8 @@
         <button class="x" id="replyCancel" aria-label="답글 취소">×</button>
       </div>
       <div class="attachbar" id="attachBar" hidden>
-        <span>📎</span><b id="attachName"></b><span id="attachSize"></span>
-        <button class="x" id="attachCancel" aria-label="첨부 취소">×</button>
+        <span class="att-ic" aria-hidden="true">📎</span>
+        <div class="att-chips" id="attachList" role="list" aria-label="첨부한 파일"></div>
       </div>
       <div class="pluspop" id="plusPop" hidden role="menu" aria-label="첨부·멘션">
         <button type="button" role="menuitem" data-plus="attach"><span class="pi">📎</span>파일 첨부</button>
@@ -847,7 +862,7 @@
       </div>
       <div class="mention-pop" id="mentionPop" role="listbox" aria-label="멘션할 팀원" hidden></div>
       <button type="button" class="newmsg" id="newMsgBtn" aria-label="맨 아래로">새 메시지 ↓</button>
-      <input type="file" id="fileInput" hidden accept="image/*,.html,.htm,.md,.txt,.csv,.pdf,.xlsx,.xls,.zip,.json,.hwp,.hwpx,.doc,.docx,.ppt,.pptx">
+      <input type="file" id="fileInput" multiple hidden accept="image/*,.html,.htm,.md,.txt,.csv,.pdf,.xlsx,.xls,.zip,.json,.hwp,.hwpx,.doc,.docx,.ppt,.pptx">
       <div class="crow">
         <button type="button" class="plusbtn" id="plusBtn" aria-haspopup="menu" aria-controls="plusPop" aria-expanded="false" aria-label="첨부·멘션"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <textarea id="input" rows="1" enterkeyhint="enter" title="Enter 줄바꿈 · Ctrl+Enter 전송" placeholder="메시지를 입력하세요…"></textarea>
@@ -930,6 +945,7 @@
     replyTo: null,
     timer: null,
     loading: false,
+    attachments: [],
     members: [],
     membersError: false,
     membersAt: 0,
@@ -2468,12 +2484,13 @@
   syncSendState();
 
   /* ---------- attachment ---------- */
-  var elFileInput = $('fileInput'), elAttachBar = $('attachBar');
+  var elFileInput = $('fileInput'), elAttachBar = $('attachBar'), elAttachList = $('attachList');
   /* @test-begin attach */
   /* 한도: _worker.js 가 D1 1MB 행 제한 때문에 base64 980,000자(원본 약 700KB)에서 막는다.
      그래서 사진은 올리기 전에 브라우저에서 줄여 700KB 안으로 넣는다. */
   var ATTACH_MAX = 700 * 1024;         /* 서버에 올릴 수 있는 최종 크기 */
   var IMG_AUTO_MAX = 650 * 1024;       /* 이보다 큰 사진은 자동으로 줄인다 */
+  var ATTACH_MAX_COUNT = 10;           /* 한 번에 모아 둘 수 있는 최대 개수 */
   var ATTACH_TOO_BIG = '문서는 700KB 이하만 올릴 수 있어요 (큰 파일은 피클 톡이나 드라이브 링크로)';
   /* 긴 변 · JPEG 품질 후보. 위에서부터 650KB 이하가 나오는 첫 결과를 쓴다. */
   var IMG_STEPS = [
@@ -2549,56 +2566,124 @@
     img.onerror = function(){ URL.revokeObjectURL(url); cb(null, 'image/jpeg'); };
     img.src = url;
   }
-  function showAttachment(name, blob, mime, b64){
-    state.attachment = { filename: name, mime_type: mime || 'application/octet-stream', data_base64: b64 };
-    $('attachName').textContent = name;
-    $('attachSize').textContent = '(' + Math.max(1, Math.round(((blob && blob.size) || 0) / 1024)) + 'KB)';
-    elAttachBar.hidden = false;
+  function attachKB(att){ return Math.max(1, Math.round(((att && att.size) || 0) / 1024)); }
+  /* 미리보기 바: 첨부된 파일을 칩 하나씩 늘어놓고, 칩마다 × 로 하나씩 뺀다. */
+  function renderAttachments(){
+    var n = state.attachments.length;
+    if (elAttachList){
+      var html = '';
+      for (var i = 0; i < n; i++){
+        var a = state.attachments[i];
+        var name = String((a && a.filename) || 'file');
+        html += '<span class="att-chip" role="listitem">'
+             +  '<b title="' + esc(name) + '">' + esc(name) + '</b>'
+             +  '<span class="sz">(' + attachKB(a) + 'KB)</span>'
+             +  '<button type="button" class="x" data-att-remove="' + i + '" aria-label="' + esc(name) + ' 첨부 빼기">×</button>'
+             +  '</span>';
+      }
+      elAttachList.innerHTML = html;
+    }
+    if (elAttachBar) elAttachBar.hidden = n === 0;
     syncSendState();
   }
-  function clearAttachment(){
-    state.attachment = null;
-    if (elFileInput) elFileInput.value = '';
-    elAttachBar.hidden = true;
-    syncSendState();
+  /* 칩의 × 와 전송 성공 뒤 정리에서 함께 쓴다. */
+  function removeAttachmentAt(i){
+    if (!(i >= 0 && i < state.attachments.length)) return;
+    state.attachments.splice(i, 1);
+    renderAttachments();
   }
-  /* 파일 선택 · 끌어다 놓기 · 붙여넣기 세 경로가 모두 이 함수로 모인다. */
-  function attachFile(file){
-    if (!file) return;
-    var type = String(file.type || '');
-    var isImg = type.indexOf('image/') === 0;
-    var animated = type === 'image/gif';       /* GIF 는 애니메이션이 날아가니 줄이지 않는다 */
-    if (isImg && !animated && file.size > IMG_AUTO_MAX){
-      var wasBig = file.size > ATTACH_MAX;
-      compressImage(file, function(blob, mime){
-        if (!blob || blob.size > ATTACH_MAX){
-          setStatus(false, ATTACH_TOO_BIG);
-          clearAttachment();
-          return;
-        }
-        var jpeg = String(mime || '').indexOf('jpeg') !== -1;
-        readAsBase64(blob, function(b64){
-          /* 줄이지 못하고 원본이 돌아온 경우(크기를 모르는 SVG 등)엔 원래 이름·형식을 지킨다 */
-          showAttachment(jpeg ? jpegName(file) : attachFileName(file), blob, mime || 'image/jpeg', b64);
-          if (wasBig && jpeg) toast('사진을 줄여서 붙였어요');
+  function removeAttachment(att){
+    removeAttachmentAt(state.attachments.indexOf(att));
+  }
+  /* 파일 하나를 서버가 받는 {filename, mime_type, data_base64} 로 만든다.
+     650KB 를 넘는 사진은 줄이고, 그래도 700KB 를 넘거나 문서가 700KB 를 넘으면 null(건너뜀). */
+  function prepareAttachment(file){
+    return new Promise(function(resolve){
+      if (!file) return resolve(null);
+      var type = String(file.type || '');
+      var isImg = type.indexOf('image/') === 0;
+      var animated = type === 'image/gif';       /* GIF 는 애니메이션이 날아가니 줄이지 않는다 */
+      if (isImg && !animated && file.size > IMG_AUTO_MAX){
+        var wasBig = file.size > ATTACH_MAX;
+        compressImage(file, function(blob, mime){
+          if (!blob || blob.size > ATTACH_MAX) return resolve(null);
+          var jpeg = String(mime || '').indexOf('jpeg') !== -1;
+          readAsBase64(blob, function(b64){
+            /* 줄이지 못하고 원본이 돌아온 경우(크기를 모르는 SVG 등)엔 원래 이름·형식을 지킨다 */
+            resolve({
+              filename: jpeg ? jpegName(file) : attachFileName(file),
+              mime_type: mime || 'image/jpeg',
+              size: (blob && blob.size) || 0,
+              data_base64: b64,
+              shrunk: !!(wasBig && jpeg)
+            });
+          });
+        });
+        return;
+      }
+      if (file.size > ATTACH_MAX) return resolve(null);
+      readAsBase64(file, function(b64){
+        resolve({
+          filename: attachFileName(file),
+          mime_type: type || 'application/octet-stream',
+          size: file.size || 0,
+          data_base64: b64,
+          shrunk: false
         });
       });
-      return;
+    });
+  }
+  /* 파일 선택 · 끌어다 놓기 · 붙여넣기 세 경로가 모두 이 함수로 모인다.
+     여러 개를 받아도 하나씩 차례로 처리해서, 사진을 줄이는 동안 순서가 섞이지 않는다.
+     - 사진 >650KB 는 자동 축소
+     - 문서 >700KB · 줄여도 700KB 를 넘는 사진은 그 파일만 건너뛰고 안내
+     - 모아 둔 것이 ATTACH_MAX_COUNT(10)개가 되면 더는 받지 않음 */
+  function attachFiles(list){
+    var files = [];
+    if (list && typeof list.length === 'number'){
+      for (var i = 0; i < list.length; i++){ if (list[i]) files.push(list[i]); }
     }
-    if (file.size > ATTACH_MAX){
-      setStatus(false, ATTACH_TOO_BIG);
-      clearAttachment();
-      return;
-    }
-    readAsBase64(file, function(b64){
-      showAttachment(attachFileName(file), file, type || 'application/octet-stream', b64);
+    if (!files.length) return Promise.resolve([]);
+    var added = [], skipped = 0, shrunk = 0, overflow = 0;
+    var chain = Promise.resolve();
+    files.forEach(function(f){
+      chain = chain.then(function(){
+        if (state.attachments.length >= ATTACH_MAX_COUNT){ overflow++; return null; }
+        return prepareAttachment(f).then(function(att){
+          if (!att){ skipped++; return null; }
+          if (att.shrunk) shrunk++;
+          state.attachments.push(att);
+          added.push(att);
+          renderAttachments();          /* 한 개씩 바로 보여 준다 */
+          return att;
+        });
+      });
+    });
+    return chain.then(function(){
+      if (elFileInput) elFileInput.value = '';      /* 같은 파일을 골라도 다시 change 가 나게 */
+      if (overflow) toast('한 번에 ' + ATTACH_MAX_COUNT + '개까지 붙일 수 있어요');
+      if (skipped){
+        setStatus(false, ATTACH_TOO_BIG);
+        if (!overflow) toast('700KB 넘는 파일은 건너뛰었어요 · 사진은 자동으로 줄여요');
+      } else if (shrunk){
+        toast('사진을 줄여서 붙였어요');
+      }
+      renderAttachments();
+      return added;
+    });
+  }
+  /* 칩의 × 하나만 빼기 — 목록에 한 번만 걸어 둔다. */
+  if (elAttachList){
+    elAttachList.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('[data-att-remove]') : null;
+      if (!b) return;
+      removeAttachmentAt(parseInt(b.getAttribute('data-att-remove'), 10));
     });
   }
   /* @test-end attach */
-  $('attachCancel').addEventListener('click', clearAttachment);
   elFileInput.addEventListener('change', function(){
-    var f = elFileInput.files && elFileInput.files[0];
-    if (f) attachFile(f);
+    var files = elFileInput.files;
+    if (files && files.length) attachFiles(files);
   });
 
   /* ---------- 파일 끌어다 놓기 · Ctrl+V 붙여넣기 (피클 채팅처럼) ---------- */
@@ -2618,19 +2703,26 @@
     }
     return !!(dt.files && dt.files.length);
   }
-  function firstTransferFile(dt){
-    if (!dt) return null;
+  /* 끌어다 놓거나 붙여넣은 파일을 전부 모은다(예전엔 첫 개만 받았다).
+     항목은 있는데 파일이 없으면 글자 붙여넣기·글자 드래그라 빈 배열을 준다. */
+  function transferFiles(dt){
+    var out = [];
+    if (!dt) return out;
     if (dt.items && dt.items.length){
       for (var i = 0; i < dt.items.length; i++){
         var it = dt.items[i];
         if (it && it.kind === 'file' && it.getAsFile){
           var f = it.getAsFile();
-          if (f) return f;
+          if (f) out.push(f);
         }
       }
-      return null;                        /* 항목은 있는데 파일이 없으면 글자 붙여넣기 */
+      if (out.length) return out;
+      if (!(dt.files && dt.files.length)) return out;
     }
-    return dt.files && dt.files.length ? dt.files[0] : null;
+    if (dt.files && dt.files.length){
+      for (var j = 0; j < dt.files.length; j++){ if (dt.files[j]) out.push(dt.files[j]); }
+    }
+    return out;
   }
   function showDropZone(on){
     if (elDropZone) elDropZone.hidden = !on;
@@ -2659,18 +2751,18 @@
     dragDepth = 0;
     showDropZone(false);
     if (!chatReady()) return;
-    var f = firstTransferFile(e.dataTransfer);
-    if (f) attachFile(f);
+    var files = transferFiles(e.dataTransfer);
+    if (files.length) attachFiles(files);
   }
   function onPaste(e){
     if (!chatReady()) return;
     var t = e && e.target;
     var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
     if (tag === 'INPUT' && t !== elInput) return;     /* 다른 입력칸 붙여넣기는 건드리지 않는다 */
-    var f = firstTransferFile(e && e.clipboardData);
-    if (!f) return;                       /* 일반 텍스트는 그대로 입력창에 들어간다 */
+    var files = transferFiles(e && e.clipboardData);
+    if (!files.length) return;                /* 일반 텍스트는 그대로 입력창에 들어간다 */
     e.preventDefault();
-    attachFile(f);
+    attachFiles(files);
   }
   document.addEventListener('dragenter', onDragEnter);
   document.addEventListener('dragover', onDragOver);
@@ -2684,10 +2776,48 @@
   function newClientMsgId(){
     return 'c' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
+  /* @test-begin send-burst */
+  /* _worker.js 는 메시지 1건에 첨부 1개만 저장한다(D1 스키마 그대로).
+     그래서 여러 첨부는 첫 글에 하나, 나머지는 빈 본문 글 하나씩으로 나눠 순서대로 보낸다.
+       - 첫 글: 본문 · 답글 · attachments[0]
+       - 나머지: 빈 본문 · attachments[1..]
+     하나가 실패하면 거기서 멈추고 {sent, failedAt, error} 로 알린다.
+     성공한 것마다 onSent(index, message) 를 부르므로, 부르는 쪽이 이미 저장된 첨부를
+     state.attachments 에서 빼 두면 실패한 것부터 그대로 다시 보낼 수 있다. */
+  function sendBurst(opts){
+    var slug = opts.slug;
+    var content = String(opts.content || '');
+    var atts = opts.attachments || [];
+    var total = Math.max(1, atts.length);     /* 첨부가 없어도 본문 1건은 보낸다 */
+    var index = 0;
+    function step(){
+      if (index >= total) return Promise.resolve({sent: total, failedAt: -1, error: null});
+      var body = {
+        sender: opts.sender,
+        content: index === 0 ? content : '',
+        client_msg_id: newClientMsgId()
+      };
+      if (index === 0 && opts.replyTo) body.reply_to_id = opts.replyTo;
+      if (atts[index]) body.attachment = atts[index];
+      return api('/api/rooms/' + encodeURIComponent(slug) + '/messages',
+                 {method:'POST', body: JSON.stringify(body)})
+        .then(function(d){
+          var at = index;
+          index++;
+          if (opts.onSent) opts.onSent(at, d && d.message, body);
+          return step();
+        });
+    }
+    return step().catch(function(err){
+      return {sent: index, failedAt: index, error: err || null};
+    });
+  }
+  /* @test-end send-burst */
   function send(viaKeyboard){
     if (state.sending) return;               /* 전송 중엔 두 번 눌러도 무시 */
     var content = elInput.value.trim();
-    if (!content && !state.attachment) return;
+    var pending = state.attachments.slice();
+    if (!content && !pending.length) return;
     if (content && content === lastSent.content && Date.now() - lastSent.at < 1500){
       toast('방금 같은 내용을 보냈어요');     /* 1.5초 안의 같은 글 차단 */
       return;
@@ -2698,42 +2828,54 @@
     elSend.disabled = true;
     elSend.classList.remove('ready');
     lastSent = {content: content, at: Date.now()};
-    var clientMsgId = newClientMsgId();
-    var payload = {sender: ME, content: content, client_msg_id: clientMsgId};
-    if (state.replyTo) payload.reply_to_id = state.replyTo.id;
-    if (state.attachment) payload.attachment = state.attachment;
     closeMention();
     closePlus();
     var slug = state.room;
-    api('/api/rooms/' + encodeURIComponent(slug) + '/messages', {method:'POST', body: JSON.stringify(payload)})
-      .then(function(d){
-        elInput.value = '';
-        autosize();
-        state.replyTo = null; elReplyBar.hidden = true;
-        clearAttachment();
-        /* 보내는 사이 방을 바꿨으면 그 글은 원래 방에만 두고 이 화면엔 붙이지 않는다. */
-        if (slug === state.room && d.message){
-          if (d.message.id > state.lastId) state.lastId = d.message.id;
-          appendMessages([d.message], true);   /* 폴링이 먼저 가져온 글이면 아무것도 안 한다 */
-          markReadOnServer(d.message.id);
+    var replyTo = state.replyTo ? state.replyTo.id : null;
+    sendBurst({
+      slug: slug,
+      sender: ME,
+      content: content,
+      replyTo: replyTo,
+      attachments: pending,
+      onSent: function(i, m){
+        /* 서버에 남은 첨부는 미리보기에서 뺀다. 남은 것은 실패해도 그대로 두어 다시 보낼 수 있게. */
+        if (pending[i]) removeAttachment(pending[i]);
+        if (i === 0){
+          elInput.value = '';
+          autosize();
+          state.replyTo = null; elReplyBar.hidden = true;
         }
-        loadRooms().catch(function(){});
-        settleBottom();
-      })
-      .catch(function(err){
+        /* 보내는 사이 방을 바꿨으면 그 글은 원래 방에만 두고 이 화면엔 붙이지 않는다. */
+        if (slug === state.room && m){
+          if (m.id > state.lastId) state.lastId = m.id;
+          appendMessages([m], true);   /* 폴링이 먼저 가져온 글이면 아무것도 안 한다 */
+          markReadOnServer(m.id);
+        }
+      }
+    }).then(function(res){
+      if (res.failedAt >= 0){
         /* 실패한 글은 다시 보낼 수 있게 1.5초 잠금만 풀어 준다. */
         lastSent = {content:'', at:0};
-        var why = err && err.message ? err.message : '다시 시도';
-        toast('전송 실패 · ' + why);          /* 실패해도 입력한 글은 그대로 둔다 */
+        var why = res.error && res.error.message ? res.error.message : '다시 시도';
+        toast(res.sent > 0
+          ? (res.sent + '개는 보냈고 나머지는 못 보냈어요 · ' + why)
+          : ('전송 실패 · ' + why));
         setStatus(false, '전송 실패 · ' + why);
-      })
-      .then(function(){
-        state.sending = false;
-        syncSendState();
-        /* 버튼으로 보냈으면 모바일 키보드를 내리고, 키보드 단축키로 보냈으면 입력창에 그대로 둔다. */
-        if (viaKeyboard) elInput.focus();
-        else elInput.blur();
-      });
+      }
+      loadRooms().catch(function(){});
+      settleBottom();
+    }).catch(function(err){
+      var why = err && err.message ? err.message : '다시 시도';
+      toast('전송 실패 · ' + why);
+      setStatus(false, '전송 실패 · ' + why);
+    }).then(function(){
+      state.sending = false;
+      syncSendState();
+      /* 버튼으로 보냈으면 모바일 키보드를 내리고, 키보드 단축키로 보냈으면 입력창에 그대로 둔다. */
+      if (viaKeyboard) elInput.focus();
+      else elInput.blur();
+    });
   }
   elSend.addEventListener('click', function(){ send(false); });
   var INPUT_MAX = 160;
@@ -2746,7 +2888,7 @@
   }
   /* 글자가 있거나 첨부가 있을 때만 ↑ 버튼을 분홍 활성으로 */
   function syncSendState(){
-    var ready = !!elInput.value.trim() || !!state.attachment;
+    var ready = !!elInput.value.trim() || state.attachments.length > 0;
     elSend.disabled = !ready || state.sending;
     elSend.classList.toggle('ready', ready && !state.sending);
   }

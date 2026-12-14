@@ -21,13 +21,19 @@ newMessages · nextLastId · appendMessages · loadMessages 원문을 마커
   - 조합이 끝난 직후 60ms 안의 Enter 도 전송되고, 두 번 눌러도 한 번만 나간다
   - 전송이 실패해도 입력창 끝에 쓸모없는 줄바꿈이 남지 않는다
   - 폰(거친 포인터)의 Enter 는 그대로 줄바꿈이다
-  - 첨부: 문서는 700KB 이하만, 넘으면 안내 문구가 뜨고 첨부는 비워진다
+  - 첨부: 여러 파일을 한 번에 붙이면 고른 순서대로 모두 쌓이고(최대 10개),
+    사진 >650KB 는 자동 축소, 문서 >700KB 는 그 파일만 건너뛰고 안내한다
+  - 첨부: 칩마다 × 로 하나씩 뺄 수 있고, 다 빼면 미리보기 바가 닫힌다
+  - 전송: 첨부가 여러 개면 첫 글에 본문·답글·첫 첨부, 나머지는 빈 본문 글 하나씩
+    차례로 POST 된다(요청마다 새 client_msg_id, 중간에 실패하면 거기서 멈춤)
+  - 전송: 첨부 1개·본문만 보내기는 예전처럼 요청 1건이다
+  - 첨부: 문서는 700KB 이하만, 넘으면 안내 문구가 뜨고 그 파일은 건너뛴다
   - 첨부: 650KB 를 넘는 사진은 1920→1440→1080→900px · 품질 0.85→0.45 로
     줄여 650KB 이하가 되는 첫 결과를 쓰고, 끝까지 넘으면 안내 문구를 띄운다
   - 첨부: 이름 없는 붙여넣기 캡처는 capture-YYYYMMDD-HHMMSS.png/.jpg 로 이름 붙는다
   - 드래그: 파일을 끌면 안내 오버레이가 뜨고, 자식 요소를 지나도 깜빡이지 않으며,
-    놓으면 첨부되고 글자 드래그에는 반응하지 않는다
-  - 붙여넣기: 클립보드에 파일이 있으면 첨부만 하고, 글자만 있으면 입력창에 그대로 둔다
+    놓으면 여러 개도 전부 첨부되고 글자 드래그에는 반응하지 않는다
+  - 붙여넣기: 클립보드의 파일을 모두 첨부만 하고, 글자만 있으면 입력창에 그대로 둔다
 """
 import json
 import os
@@ -79,7 +85,7 @@ FakeBox.prototype.count = function(id){ return this.innerHTML.split('data-id="' 
 var elMessages = new FakeBox();
 
 /* ---- 가짜 상태 · 서버 ---- */
-var state = {room:'general', messages:[], lastId:0, loading:false, reads:{}, markedId:0, timer:null, key:'k', attachment:null};
+var state = {room:'general', messages:[], lastId:0, loading:false, reads:{}, markedId:0, timer:null, key:'k', attachments:[]};
 var apiCalls = [];
 function api(q, opts){
   return new Promise(function(resolve, reject){ apiCalls.push({q:q, opts:opts, resolve:resolve, reject:reject}); });
@@ -114,14 +120,31 @@ var toastCalls = [];
 function toast(msg){ toastCalls.push(String(msg)); }
 function syncSendState(){}
 function ids(){ return state.messages.map(function(m){ return m.id; }).join(','); }
+function esc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+/* sendBurst 가 요청마다 새로 붙이는 값. 테스트에서는 1씩 올려 구분만 되면 된다. */
+var clientMsgSeq = 0;
+function newClientMsgId(){ clientMsgSeq++; return 'c' + clientMsgSeq; }
+/* 프라미스 사슬(첨부 준비·순차 전송)이 끝날 때까지 마이크로태스크를 흘려 준다. */
+function flushMicro(n){
+  var p = Promise.resolve();
+  for (var i = 0; i < (n || 60); i++) p = p.then(function(){});
+  return p;
+}
 
 /* ---- 첨부 테스트용 가짜 화면·브라우저 ---- */
 var fakeEls = {};
 function $(id){
-  if (!fakeEls[id]) fakeEls[id] = {id:id, textContent:'', hidden:true, value:'', files:null};
+  if (!fakeEls[id]) fakeEls[id] = {
+    id:id, textContent:'', hidden:true, value:'', files:null, innerHTML:'', handlers:{},
+    addEventListener: function(type, fn){ (this.handlers[type] = this.handlers[type] || []).push(fn); },
+    fire: function(type, ev){ (this.handlers[type] || []).forEach(function(fn){ fn(ev || {}); }); }
+  };
   return fakeEls[id];
 }
-var elAttachBar = $('attachBar'), elFileInput = $('fileInput'), elGate = {hidden:true};
+var elAttachBar = $('attachBar'), elFileInput = $('fileInput'), elAttachList = $('attachList'),
+    elGate = {hidden:true};
 function FakeFileReader(){ this.result = ''; }
 FakeFileReader.prototype.readAsDataURL = function(blob){
   var b64 = (blob && blob.__b64) ? blob.__b64 : 'QUJD';
@@ -187,15 +210,15 @@ function fileDragEvent(files, target){
           defaultPrevented:false, preventDefault:function(){ this.defaultPrevented = true; }};
 }
 function resetAttach(){
-  state.attachment = null;
+  state.attachments = [];
   state.key = 'k';
   elGate.hidden = true;
   dragDepth = 0;
   showDropZone(false);
-  $('attachName').textContent = '';
-  $('attachSize').textContent = '';
+  $('attachList').innerHTML = '';
   elAttachBar.hidden = true;
   elFileInput.value = '';
+  elFileInput.files = null;
   statusCalls.length = 0;
   toastCalls.length = 0;
   canvasLog.length = 0;
@@ -491,40 +514,47 @@ TESTS = r"""
   keydown({key:'Enter', code:'Enter', keyCode:13});
   ok('PC Enter: 전송', sendCalls.length === 1 && lastSend() === '안녕' && elInput.value === '', JSON.stringify(sendCalls));
 
-  /* ---------- 14. 첨부: 파일 선택 경로(attachFile) ---------- */
+  /* ---------- 14. 첨부: 파일 선택 경로 ---------- */
   resetAttach();
-  attachFile(makeFile('보고서.hwp', 'application/x-hwp', 500 * 1024));
-  ok('첨부: 문서는 이름 그대로', !!state.attachment && state.attachment.filename === '보고서.hwp',
-     state.attachment && state.attachment.filename);
-  ok('첨부: mime 유지', state.attachment.mime_type === 'application/x-hwp', state.attachment.mime_type);
-  ok('첨부: 미리보기 바 열림', elAttachBar.hidden === false && $('attachName').textContent === '보고서.hwp');
-  ok('첨부: 용량 표시', $('attachSize').textContent === '(500KB)', $('attachSize').textContent);
+  await attachFiles([makeFile('보고서.hwp', 'application/x-hwp', 500 * 1024)]);
+  ok('첨부: 문서는 이름 그대로', state.attachments.length === 1 && state.attachments[0].filename === '보고서.hwp',
+     state.attachments[0] && state.attachments[0].filename);
+  ok('첨부: mime 유지', state.attachments[0].mime_type === 'application/x-hwp', state.attachments[0].mime_type);
+  ok('첨부: 미리보기 칩', elAttachBar.hidden === false && $('attachList').innerHTML.indexOf('보고서.hwp') !== -1,
+     $('attachList').innerHTML);
+  ok('첨부: 용량 표시', $('attachList').innerHTML.indexOf('(500KB)') !== -1, $('attachList').innerHTML);
   ok('첨부: 작은 문서는 압축 시도 없음', canvasLog.length === 0, canvasLog.length);
 
   resetAttach();
-  attachFile(makeFile('큰자료.pdf', 'application/pdf', 800 * 1024));
-  ok('첨부: 700KB 넘는 문서는 거절', state.attachment === null && elAttachBar.hidden === true);
+  await attachFiles([makeFile('큰자료.pdf', 'application/pdf', 800 * 1024)]);
+  ok('첨부: 700KB 넘는 문서는 거절', state.attachments.length === 0 && elAttachBar.hidden === true);
   ok('첨부: 문서 안내 문구', statusCalls.length === 1
      && statusCalls[0].msg === '문서는 700KB 이하만 올릴 수 있어요 (큰 파일은 피클 톡이나 드라이브 링크로)',
      JSON.stringify(statusCalls));
+  ok('첨부: 건너뛴 파일 따로 안내', toastCalls.length === 1 && toastCalls[0].indexOf('건너뛰었') !== -1,
+     JSON.stringify(toastCalls));
 
   resetAttach();
-  attachFile(makeFile('큰사진.gif', 'image/gif', 800 * 1024, 800, 600));
+  await attachFiles([makeFile('큰사진.gif', 'image/gif', 800 * 1024, 800, 600)]);
   ok('첨부: GIF 는 압축하지 않음', canvasLog.length === 0, canvasLog.length);
-  ok('첨부: 큰 GIF 도 안내 문구', state.attachment === null && statusCalls.length === 1);
+  ok('첨부: 큰 GIF 도 안내 문구', state.attachments.length === 0 && statusCalls.length === 1);
 
   /* 붙여넣은 캡처는 이름이 image.png 거나 없다 */
   resetAttach();
-  attachFile(makeFile('image.png', 'image/png', 300 * 1024));
+  await attachFiles([makeFile('image.png', 'image/png', 300 * 1024)]);
   ok('첨부: image.png → capture 날짜 이름',
-     !!state.attachment && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+     state.attachments.length === 1 && /^capture-\d{8}-\d{6}\.png$/.test(state.attachments[0].filename),
+     state.attachments[0] && state.attachments[0].filename);
   resetAttach();
-  attachFile(makeFile('', 'image/png', 120 * 1024));
+  await attachFiles([makeFile('', 'image/png', 120 * 1024)]);
   ok('첨부: 이름 없으면 capture',
-     !!state.attachment && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+     state.attachments.length === 1 && /^capture-\d{8}-\d{6}\.png$/.test(state.attachments[0].filename),
+     state.attachments[0] && state.attachments[0].filename);
   resetAttach();
-  attachFile(makeFile('', 'text/plain', 300));
-  ok('첨부: 이름 없는 일반 파일도 이름 붙음', !!state.attachment && /^file-\d{8}-\d{6}$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+  await attachFiles([makeFile('', 'text/plain', 300)]);
+  ok('첨부: 이름 없는 일반 파일도 이름 붙음',
+     state.attachments.length === 1 && /^file-\d{8}-\d{6}$/.test(state.attachments[0].filename),
+     state.attachments[0] && state.attachments[0].filename);
 
   /* ---------- 15. 큰 사진 자동 압축 ---------- */
   ok('압축: 1920·1440·1080·900 긴 변',
@@ -534,52 +564,107 @@ TESTS = r"""
      JSON.stringify([fitBox(4032,3024,1920), fitBox(3024,4032,1440), fitBox(800,600,1920)]));
 
   resetAttach();
-  attachFile(makeFile('IMG_1234.jpg', 'image/jpeg', 5 * 1024 * 1024, 4032, 3024));
-  ok('압축: 650KB 넘는 사진은 바로 거절하지 않음', !!state.attachment, state.attachment && state.attachment.filename);
+  await attachFiles([makeFile('IMG_1234.jpg', 'image/jpeg', 5 * 1024 * 1024, 4032, 3024)]);
+  ok('압축: 650KB 넘는 사진은 바로 거절하지 않음', state.attachments.length === 1,
+     state.attachments[0] && state.attachments[0].filename);
   ok('압축: 1920→1440px 로 내려가며 3단계', canvasLog.length === 3, JSON.stringify(canvasLog));
   ok('압축: 첫 단계는 1920px·0.85', !!canvasLog[0]
      && canvasLog[0].w === 1920 && canvasLog[0].h === 1440 && canvasLog[0].q === 0.85, JSON.stringify(canvasLog[0]));
   ok('압축: 마지막은 1440px·0.7', canvasLog[2] && canvasLog[2].w === 1440 && canvasLog[2].h === 1080 && canvasLog[2].q === 0.7,
      JSON.stringify(canvasLog[2]));
-  ok('압축: 결과는 650KB 이하', $('attachSize').textContent === '(425KB)', $('attachSize').textContent);
-  ok('압축: 이름은 .jpg 유지', state.attachment.filename === 'IMG_1234.jpg', state.attachment.filename);
-  ok('압축: mime 은 image/jpeg', state.attachment.mime_type === 'image/jpeg', state.attachment.mime_type);
+  ok('압축: 결과는 650KB 이하', $('attachList').innerHTML.indexOf('(425KB)') !== -1, $('attachList').innerHTML);
+  ok('압축: 이름은 .jpg 유지', state.attachments[0].filename === 'IMG_1234.jpg', state.attachments[0].filename);
+  ok('압축: mime 은 image/jpeg', state.attachments[0].mime_type === 'image/jpeg', state.attachments[0].mime_type);
   ok('압축: 줄였다고 알려 줌', toastCalls.length === 1 && toastCalls[0].indexOf('줄여서') !== -1, JSON.stringify(toastCalls));
 
   /* 붙여넣은 큰 캡처도 capture-날짜.jpg 로 */
   resetAttach();
-  attachFile(makeFile('', 'image/png', 3 * 1024 * 1024, 4032, 3024));
+  await attachFiles([makeFile('', 'image/png', 3 * 1024 * 1024, 4032, 3024)]);
   ok('압축: 캡처 이름은 capture-날짜.jpg',
-     !!state.attachment && /^capture-\d{8}-\d{6}\.jpg$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+     state.attachments.length === 1 && /^capture-\d{8}-\d{6}\.jpg$/.test(state.attachments[0].filename),
+     state.attachments[0] && state.attachments[0].filename);
 
   /* 1920px·0.85 로 이미 충분히 작으면 한 번에 끝난다 */
   resetAttach();
   canvasBytesPerPx = 0.1;
-  attachFile(makeFile('photo.jpg', 'image/jpeg', 2 * 1024 * 1024, 4032, 3024));
-  ok('압축: 한 번에 650KB 아래면 1단계', canvasLog.length === 1 && state.attachment.filename === 'photo.jpg', canvasLog.length);
+  await attachFiles([makeFile('photo.jpg', 'image/jpeg', 2 * 1024 * 1024, 4032, 3024)]);
+  ok('압축: 한 번에 650KB 아래면 1단계', canvasLog.length === 1 && state.attachments[0].filename === 'photo.jpg', canvasLog.length);
 
   /* 끝까지 줄여도 700KB 를 넘으면 안내 */
   resetAttach();
   canvasBytesPerPx = 3;
-  attachFile(makeFile('거대사진.jpg', 'image/jpeg', 9 * 1024 * 1024, 4032, 3024));
+  await attachFiles([makeFile('거대사진.jpg', 'image/jpeg', 9 * 1024 * 1024, 4032, 3024)]);
   ok('압축 실패: 6단계 모두 시도', canvasLog.length === 6, canvasLog.length);
-  ok('압축 실패: 첨부 비우고 문서 안내', state.attachment === null && elAttachBar.hidden === true
+  ok('압축 실패: 첨부 비우고 문서 안내', state.attachments.length === 0 && elAttachBar.hidden === true
      && statusCalls.length === 1 && statusCalls[0].msg.indexOf('문서는 700KB 이하만 올릴 수 있어요') === 0,
      JSON.stringify(statusCalls));
 
   /* 크기를 알 수 없는 이미지(SVG)는 캔버스로 그리지 않고 원본 그대로 */
   resetAttach();
-  attachFile(makeFile('도표.svg', 'image/svg+xml', 680 * 1024, 0, 0));
-  ok('압축: 크기 모르는 SVG 는 원본 유지', canvasLog.length === 0 && !!state.attachment
-     && state.attachment.filename === '도표.svg', state.attachment && state.attachment.filename);
+  await attachFiles([makeFile('도표.svg', 'image/svg+xml', 680 * 1024, 0, 0)]);
+  ok('압축: 크기 모르는 SVG 는 원본 유지', canvasLog.length === 0 && state.attachments.length === 1
+     && state.attachments[0].filename === '도표.svg', state.attachments[0] && state.attachments[0].filename);
 
-  /* 첨부 취소 */
+  /* ---------- 16. 여러 파일 한 번에 붙이기 ---------- */
   resetAttach();
-  attachFile(makeFile('a.txt', 'text/plain', 100));
-  clearAttachment();
-  ok('첨부 취소: 상태·바 비움', state.attachment === null && elAttachBar.hidden === true);
+  var many = await attachFiles([
+    makeFile('a.txt', 'text/plain', 100 * 1024),
+    makeFile('b.jpg', 'image/jpeg', 300 * 1024),
+    makeFile('c.pdf', 'application/pdf', 400 * 1024)
+  ]);
+  ok('다중: 3개 모두 첨부', state.attachments.length === 3 && many.length === 3, state.attachments.length);
+  ok('다중: 고른 순서 그대로',
+     state.attachments.map(function(f){ return f.filename; }).join(',') === 'a.txt,b.jpg,c.pdf',
+     state.attachments.map(function(f){ return f.filename; }).join(','));
+  ok('다중: 칩 3개', ($('attachList').innerHTML.match(/class="att-chip"/g) || []).length === 3, $('attachList').innerHTML);
+  ok('다중: 칩마다 × 버튼', ($('attachList').innerHTML.match(/data-att-remove="/g) || []).length === 3, $('attachList').innerHTML);
+  ok('다중: 칩마다 이름·크기', $('attachList').innerHTML.indexOf('a.txt') !== -1
+     && $('attachList').innerHTML.indexOf('(100KB)') !== -1
+     && $('attachList').innerHTML.indexOf('(300KB)') !== -1, $('attachList').innerHTML);
 
-  /* ---------- 16. 드래그 앤 드롭 ---------- */
+  /* 섞여 있어도 못 올리는 것만 건너뛴다 */
+  resetAttach();
+  await attachFiles([
+    makeFile('ok.txt', 'text/plain', 2 * 1024),
+    makeFile('big.pdf', 'application/pdf', 900 * 1024),
+    makeFile('ok2.txt', 'text/plain', 3 * 1024)
+  ]);
+  ok('다중: 큰 문서만 건너뛰고 나머지는 첨부',
+     state.attachments.length === 2
+     && state.attachments.map(function(f){ return f.filename; }).join(',') === 'ok.txt,ok2.txt',
+     state.attachments.map(function(f){ return f.filename; }).join(','));
+  ok('다중: 건너뛴 사실 안내', toastCalls.length === 1 && toastCalls[0].indexOf('건너뛰었') !== -1, JSON.stringify(toastCalls));
+  ok('다중: 건너뛰어도 상태 문구', statusCalls.length === 1 && statusCalls[0].ok === false, JSON.stringify(statusCalls));
+
+  /* 한 번에 쌓을 수 있는 상한(10개) */
+  resetAttach();
+  var twelve = [];
+  for (var fi = 0; fi < 12; fi++) twelve.push(makeFile('f' + fi + '.txt', 'text/plain', 100));
+  await attachFiles(twelve);
+  ok('다중: 최대 10개까지만', state.attachments.length === 10, state.attachments.length);
+  ok('다중: 넘친 개수 안내', toastCalls.join('|').indexOf('10개까지') !== -1, toastCalls.join('|'));
+  resetAttach();
+  await attachFiles([makeFile('하나더.txt', 'text/plain', 100), makeFile('둘더.txt', 'text/plain', 100)]);
+  ok('다중: 여러 번 나눠 붙이면 그대로 쌓임', state.attachments.length === 2, state.attachments.length);
+
+  /* ---------- 17. 첨부 하나씩 빼기 ---------- */
+  resetAttach();
+  await attachFiles([makeFile('a.txt', 'text/plain', 100), makeFile('b.txt', 'text/plain', 200), makeFile('c.txt', 'text/plain', 300)]);
+  removeAttachmentAt(1);
+  ok('삭제: 가운데 것만 빠짐',
+     state.attachments.map(function(f){ return f.filename; }).join(',') === 'a.txt,c.txt',
+     state.attachments.map(function(f){ return f.filename; }).join(','));
+  ok('삭제: 칩도 2개', ($('attachList').innerHTML.match(/class="att-chip"/g) || []).length === 2, $('attachList').innerHTML);
+  /* 칩의 × 클릭 → 그 자리만 빠진다 */
+  elAttachList.fire('click', {target:{closest:function(){ return {getAttribute:function(){ return '0'; }}; }}});
+  ok('삭제: 칩 × 로도 빠짐', state.attachments.length === 1 && state.attachments[0].filename === 'c.txt',
+     state.attachments.map(function(f){ return f.filename; }).join(','));
+  removeAttachmentAt(0);
+  ok('삭제: 다 빼면 바 닫힘', state.attachments.length === 0 && elAttachBar.hidden === true);
+  removeAttachmentAt(5);
+  ok('삭제: 없는 자리는 조용히 무시', state.attachments.length === 0);
+
+  /* ---------- 18. 끌어다 놓기 ---------- */
   resetAttach();
   var dent = fileDragEvent([makeFile('메모.txt', 'text/plain', 1024)]);
   fireDoc('dragenter', dent);
@@ -597,15 +682,30 @@ TESTS = r"""
   fireDoc('dragenter', fileDragEvent([makeFile('사진.png', 'image/png', 200 * 1024)]));
   var dropEv = fileDragEvent([makeFile('사진.png', 'image/png', 200 * 1024)]);
   fireDoc('drop', dropEv);
-  ok('드롭: 기본동작 막고 첨부', dropEv.defaultPrevented === true && !!state.attachment
-     && state.attachment.filename === '사진.png', state.attachment && state.attachment.filename);
+  await flushMicro();
+  ok('드롭: 기본동작 막고 첨부', dropEv.defaultPrevented === true && state.attachments.length === 1
+     && state.attachments[0].filename === '사진.png', state.attachments[0] && state.attachments[0].filename);
   ok('드롭: 안내 닫힘', $('dropZone').hidden === true && dragDepth === 0);
+
+  /* 예전엔 첫 개만 붙었는데, 이제 고른 것 전부 붙는다 */
+  resetAttach();
+  var dropThree = fileDragEvent([
+    makeFile('하나.txt', 'text/plain', 1024),
+    makeFile('둘.md', 'text/markdown', 2048),
+    makeFile('셋.csv', 'text/csv', 3072)
+  ]);
+  fireDoc('drop', dropThree);
+  await flushMicro();
+  ok('드롭: 여러 개 모두 첨부', dropThree.defaultPrevented === true && state.attachments.length === 3,
+     state.attachments.map(function(f){ return f.filename; }).join(','));
+  ok('드롭: 순서 유지', state.attachments.map(function(f){ return f.filename; }).join(',') === '하나.txt,둘.md,셋.csv');
 
   resetAttach();
   var textEv = textDragEvent('dragenter');
   fireDoc('dragenter', textEv);
   fireDoc('drop', textDragEvent('drop'));
-  ok('글자 드래그: 안내도 첨부도 없음', textEv.defaultPrevented === false && $('dropZone').hidden === true && state.attachment === null);
+  await flushMicro();
+  ok('글자 드래그: 안내도 첨부도 없음', textEv.defaultPrevented === false && $('dropZone').hidden === true && state.attachments.length === 0);
 
   /* 게이트가 닫혀 있으면(비밀번호 화면) 첨부하지 않는다 */
   resetAttach();
@@ -614,31 +714,118 @@ TESTS = r"""
   fireDoc('dragenter', gateDrag);
   ok('게이트 닫힘: 안내 안 띄움', gateDrag.defaultPrevented === false && $('dropZone').hidden === true);
   fireDoc('drop', fileDragEvent([makeFile('a.txt', 'text/plain', 10)]));
-  ok('게이트 닫힘: 첨부 안 함', state.attachment === null);
+  await flushMicro();
+  ok('게이트 닫힘: 첨부 안 함', state.attachments.length === 0);
 
-  /* ---------- 17. Ctrl+V 붙여넣기 ---------- */
+  /* ---------- 19. Ctrl+V 붙여넣기 ---------- */
   resetAttach();
   var pev = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], elInput);
   fireDoc('paste', pev);
-  ok('붙여넣기: 파일이면 막고 첨부', pev.defaultPrevented === true && !!state.attachment
-     && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+  await flushMicro();
+  ok('붙여넣기: 파일이면 막고 첨부', pev.defaultPrevented === true && state.attachments.length === 1
+     && /^capture-\d{8}-\d{6}\.png$/.test(state.attachments[0].filename), state.attachments[0] && state.attachments[0].filename);
   ok('붙여넣기: 미리보기 바 열림', elAttachBar.hidden === false);
+
+  resetAttach();
+  var pasteTwo = fileDragEvent([makeFile('', 'image/png', 300 * 1024), makeFile('메모.txt', 'text/plain', 100)], elInput);
+  fireDoc('paste', pasteTwo);
+  await flushMicro();
+  ok('붙여넣기: 여러 개도 전부 첨부', pasteTwo.defaultPrevented === true && state.attachments.length === 2,
+     state.attachments.map(function(f){ return f.filename; }).join(','));
 
   resetAttach();
   var ptext = textDragEvent('paste', elInput);
   fireDoc('paste', ptext);
-  ok('붙여넣기: 글자만이면 그대로 입력창으로', ptext.defaultPrevented === false && state.attachment === null);
+  await flushMicro();
+  ok('붙여넣기: 글자만이면 그대로 입력창으로', ptext.defaultPrevented === false && state.attachments.length === 0);
 
   resetAttach();
   var pother = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], {tagName:'INPUT'});
   fireDoc('paste', pother);
-  ok('붙여넣기: 다른 입력칸은 건드리지 않음', pother.defaultPrevented === false && state.attachment === null);
+  await flushMicro();
+  ok('붙여넣기: 다른 입력칸은 건드리지 않음', pother.defaultPrevented === false && state.attachments.length === 0);
 
   resetAttach();
   state.key = '';
   var pgate = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], elInput);
   fireDoc('paste', pgate);
-  ok('붙여넣기: 게이트 닫힘에서는 무시', pgate.defaultPrevented === false && state.attachment === null);
+  await flushMicro();
+  ok('붙여넣기: 게이트 닫힘에서는 무시', pgate.defaultPrevented === false && state.attachments.length === 0);
+
+  /* ---------- 20. 순차 전송(sendBurst) ---------- */
+  var f1 = {filename:'a.png', mime_type:'image/png', data_base64:'QQ==', size:1000};
+  var f2 = {filename:'b.pdf', mime_type:'application/pdf', data_base64:'Qg==', size:2000};
+  var f3 = {filename:'c.txt', mime_type:'text/plain', data_base64:'Qw==', size:3000};
+
+  reset();
+  var seenIdx = [], seenIds = [], seenIds2 = [];
+  var burst = sendBurst({slug:'general', sender:'승하', content:'자료 3개', replyTo:42, attachments:[f1, f2, f3],
+    onSent: function(i, m, body){ seenIdx.push(i); seenIds.push(body.client_msg_id); seenIds2.push(m && m.id); }});
+  await flushMicro();
+  ok('순차: 첫 요청만 먼저 나감', apiCalls.length === 1, apiCalls.length);
+  var rq1 = apiCalls.shift();
+  var b1 = JSON.parse(rq1.opts.body);
+  ok('순차: 첫 글 본문', b1.content === '자료 3개', JSON.stringify(b1));
+  ok('순차: 첫 글 답글 유지', b1.reply_to_id === 42, JSON.stringify(b1));
+  ok('순차: 첫 글 첫 첨부', !!b1.attachment && b1.attachment.filename === 'a.png', JSON.stringify(b1));
+  rq1.resolve({message:{id:101}});
+  await flushMicro();
+  ok('순차: 앞 글이 끝나야 다음 요청', apiCalls.length === 1, apiCalls.length);
+  var rq2 = apiCalls.shift();
+  var b2 = JSON.parse(rq2.opts.body);
+  ok('순차: 두 번째는 빈 본문 + 다음 첨부', b2.content === '' && !!b2.attachment && b2.attachment.filename === 'b.pdf',
+     JSON.stringify(b2));
+  ok('순차: 두 번째엔 답글이 안 붙음', !('reply_to_id' in b2), JSON.stringify(b2));
+  rq2.resolve({message:{id:102}});
+  await flushMicro();
+  var rq3 = apiCalls.shift();
+  var b3 = JSON.parse(rq3.opts.body);
+  ok('순차: 세 번째도 빈 본문 + 첨부', b3.content === '' && b3.attachment.filename === 'c.txt', JSON.stringify(b3));
+  rq3.resolve({message:{id:103}});
+  var burstRes = await burst;
+  ok('순차: 모두 성공 보고', burstRes.sent === 3 && burstRes.failedAt === -1, JSON.stringify(burstRes));
+  ok('순차: 보낸 순서대로 알림', seenIdx.join(',') === '0,1,2' && seenIds2.join(',') === '101,102,103',
+     seenIdx.join(',') + ' / ' + seenIds2.join(','));
+  ok('순차: 요청마다 다른 client_msg_id', seenIds.length === 3
+     && seenIds[0] !== seenIds[1] && seenIds[1] !== seenIds[2], seenIds.join(','));
+
+  /* 첨부 1개는 예전과 똑같이 요청 1건 */
+  reset();
+  var one = sendBurst({slug:'general', sender:'승하', content:'한 장', attachments:[f1]});
+  await flushMicro();
+  ok('한 개: 요청 1건', apiCalls.length === 1, apiCalls.length);
+  var oneReq = apiCalls.shift();
+  var oneBody = JSON.parse(oneReq.opts.body);
+  ok('한 개: 본문·첨부 한 건에', oneBody.content === '한 장' && oneBody.attachment.filename === 'a.png', JSON.stringify(oneBody));
+  oneReq.resolve({message:{id:201}});
+  var oneRes = await one;
+  ok('한 개: 성공 1건', oneRes.sent === 1 && oneRes.failedAt === -1, JSON.stringify(oneRes));
+
+  /* 첨부 없이 본문만도 그대로 1건 */
+  reset();
+  var plain = sendBurst({slug:'general', sender:'승하', content:'안녕'});
+  await flushMicro();
+  var plainReq = apiCalls.shift();
+  var plainBody = JSON.parse(plainReq.opts.body);
+  ok('본문만: 첨부 필드 없음', plainBody.content === '안녕' && !('attachment' in plainBody), JSON.stringify(plainBody));
+  plainReq.resolve({message:{id:301}});
+  await plain;
+
+  /* 중간에 실패하면 거기서 멈추고, 남은 것은 다시 보낼 수 있게 알린다 */
+  reset();
+  var sentIdx = [];
+  var partial = sendBurst({slug:'general', sender:'승하', content:'두 개', attachments:[f1, f2],
+    onSent: function(i){ sentIdx.push(i); }});
+  await flushMicro();
+  apiCalls.shift().resolve({message:{id:401}});
+  await flushMicro();
+  var secondReq = apiCalls.shift();
+  secondReq.reject(new Error('boom'));
+  var partialRes = await partial;
+  ok('실패: 두 번째에서 멈춤', partialRes.sent === 1 && partialRes.failedAt === 1
+     && partialRes.error && partialRes.error.message === 'boom',
+     JSON.stringify({sent:partialRes.sent, failedAt:partialRes.failedAt, err:String(partialRes.error && partialRes.error.message)}));
+  ok('실패: 세 번째는 안 나감', apiCalls.length === 0 && sentIdx.join(',') === '0', apiCalls.length);
 
   Date.now = realNow;
   globalThis.__out = results;
@@ -647,7 +834,8 @@ TESTS = r"""
 
 SRC = (PRELUDE + "\n" + extract("message-merge") + "\n" + extract("appendMessages")
        + "\n" + extract("loadMessages") + "\n" + extract("input-keys")
-       + "\n" + extract("attach") + "\n" + extract("attach-inputs") + "\n" + TESTS)
+       + "\n" + extract("attach") + "\n" + extract("attach-inputs")
+       + "\n" + extract("send-burst") + "\n" + TESTS)
 ctx = MiniRacer()
 ctx.eval(SRC)
 out = json.loads(ctx.eval("JSON.stringify(globalThis.__out || [])"))
