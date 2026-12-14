@@ -2529,6 +2529,7 @@
     img.onload = function(){
       URL.revokeObjectURL(url);
       var w0 = img.width || img.naturalWidth || 0, h0 = img.height || img.naturalHeight || 0;
+      if (!w0 || !h0){ cb(file, file.type || 'image/jpeg'); return; }   /* 크기를 모르는 SVG 등은 원본 그대로 */
       var step = 0;
       function attempt(){
         if (step >= IMG_STEPS.length){ cb(null, 'image/jpeg'); return; }
@@ -2575,9 +2576,11 @@
           clearAttachment();
           return;
         }
+        var jpeg = String(mime || '').indexOf('jpeg') !== -1;
         readAsBase64(blob, function(b64){
-          showAttachment(jpegName(file), blob, mime || 'image/jpeg', b64);
-          if (wasBig) toast('사진을 줄여서 붙였어요');
+          /* 줄이지 못하고 원본이 돌아온 경우(크기를 모르는 SVG 등)엔 원래 이름·형식을 지킨다 */
+          showAttachment(jpeg ? jpegName(file) : attachFileName(file), blob, mime || 'image/jpeg', b64);
+          if (wasBig && jpeg) toast('사진을 줄여서 붙였어요');
         });
       });
       return;

@@ -132,7 +132,11 @@ globalThis.FileReader = FakeFileReader;
 
 /* 가짜 이미지: blob URL 에 적어 둔 `WxH` 를 원본 크기로 쓴다. */
 var URL = {
-  createObjectURL: function(f){ return 'blob:' + ((f && f.w) || 1200) + 'x' + ((f && f.h) || 1200); },
+  createObjectURL: function(f){
+    var w = (f && typeof f.w === 'number') ? f.w : 1200;
+    var h = (f && typeof f.h === 'number') ? f.h : 1200;
+    return 'blob:' + w + 'x' + h;
+  },
   revokeObjectURL: function(){}
 };
 function FakeImage(){ this.width = 0; this.height = 0; this.naturalWidth = 0; this.naturalHeight = 0; }
@@ -562,6 +566,12 @@ TESTS = r"""
   ok('압축 실패: 첨부 비우고 문서 안내', state.attachment === null && elAttachBar.hidden === true
      && statusCalls.length === 1 && statusCalls[0].msg.indexOf('문서는 700KB 이하만 올릴 수 있어요') === 0,
      JSON.stringify(statusCalls));
+
+  /* 크기를 알 수 없는 이미지(SVG)는 캔버스로 그리지 않고 원본 그대로 */
+  resetAttach();
+  attachFile(makeFile('도표.svg', 'image/svg+xml', 680 * 1024, 0, 0));
+  ok('압축: 크기 모르는 SVG 는 원본 유지', canvasLog.length === 0 && !!state.attachment
+     && state.attachment.filename === '도표.svg', state.attachment && state.attachment.filename);
 
   /* 첨부 취소 */
   resetAttach();
