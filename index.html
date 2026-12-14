@@ -325,6 +325,19 @@
   .attachbar[hidden]{display:none}
   .attachbar b{color:var(--text-2);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .attachbar .x{margin-left:auto;background:transparent;border:0;color:var(--muted);font-size:16px;line-height:1;cursor:pointer}
+  /* 파일을 끌어다 놓는 동안만 채팅 영역 위에 뜨는 안내 */
+  .dropzone{
+    position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+    padding:18px;background:rgba(255,255,255,.74);pointer-events:none;
+  }
+  .dropzone[hidden]{display:none}
+  .dropzone .dz-box{
+    display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;
+    padding:24px 28px;border:2px dashed var(--accent);border-radius:18px;
+    background:var(--accent-soft);color:var(--accent-dark);font-size:14px;font-weight:700;
+    box-shadow:var(--shadow-md);word-break:keep-all;
+  }
+  .dropzone .dz-sub{font-size:11.5px;font-weight:500;color:var(--muted);line-height:1.45}
   /* 하나의 둥근 연회색 알약 안에 ＋ · textarea · ↑ 를 담는다. */
   .crow{
     display:flex;align-items:flex-end;gap:4px;
@@ -834,12 +847,15 @@
       </div>
       <div class="mention-pop" id="mentionPop" role="listbox" aria-label="멘션할 팀원" hidden></div>
       <button type="button" class="newmsg" id="newMsgBtn" aria-label="맨 아래로">새 메시지 ↓</button>
-      <input type="file" id="fileInput" hidden accept="image/*,.html,.htm,.md,.txt,.csv,.pdf,.xlsx,.xls,.zip,.json">
+      <input type="file" id="fileInput" hidden accept="image/*,.html,.htm,.md,.txt,.csv,.pdf,.xlsx,.xls,.zip,.json,.hwp,.hwpx,.doc,.docx,.ppt,.pptx">
       <div class="crow">
         <button type="button" class="plusbtn" id="plusBtn" aria-haspopup="menu" aria-controls="plusPop" aria-expanded="false" aria-label="첨부·멘션"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <textarea id="input" rows="1" enterkeyhint="enter" title="Enter 줄바꿈 · Ctrl+Enter 전송" placeholder="메시지를 입력하세요…"></textarea>
         <button id="sendBtn" aria-label="보내기" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
       </div>
+    </div>
+    <div class="dropzone" id="dropZone" hidden aria-hidden="true">
+      <div class="dz-box">📎 여기에 놓으면 첨부돼요<small class="dz-sub">사진은 자동으로 줄여서 올려요 · 문서는 700KB 이하</small></div>
     </div>
   </main>
 </div>
@@ -2453,13 +2469,49 @@
 
   /* ---------- attachment ---------- */
   var elFileInput = $('fileInput'), elAttachBar = $('attachBar');
-  function clearAttachment(){
-    state.attachment = null;
-    elFileInput.value = '';
-    elAttachBar.hidden = true;
-    syncSendState();
+  /* @test-begin attach */
+  /* 한도: _worker.js 가 D1 1MB 행 제한 때문에 base64 980,000자(원본 약 700KB)에서 막는다.
+     그래서 사진은 올리기 전에 브라우저에서 줄여 700KB 안으로 넣는다. */
+  var ATTACH_MAX = 700 * 1024;         /* 서버에 올릴 수 있는 최종 크기 */
+  var IMG_AUTO_MAX = 650 * 1024;       /* 이보다 큰 사진은 자동으로 줄인다 */
+  var ATTACH_TOO_BIG = '문서는 700KB 이하만 올릴 수 있어요 (큰 파일은 피클 톡이나 드라이브 링크로)';
+  /* 긴 변 · JPEG 품질 후보. 위에서부터 650KB 이하가 나오는 첫 결과를 쓴다. */
+  var IMG_STEPS = [
+    {edge:1920, q:0.85}, {edge:1920, q:0.70},
+    {edge:1440, q:0.70}, {edge:1440, q:0.55},
+    {edge:1080, q:0.55}, {edge:900,  q:0.45}
+  ];
+  function pad2(n){ return (n < 10 ? '0' : '') + n; }
+  function attachStamp(d){
+    d = d || new Date();
+    return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-'
+      + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
   }
-  $('attachCancel').addEventListener('click', clearAttachment);
+  /* 붙여넣은 캡처는 이름이 없거나 image.png 로 온다 → capture-20261214-134207.png */
+  function isGenericImageName(name){
+    return !name || /^image(\.(png|jpe?g))?$/i.test(name) || /^blob$/i.test(name);
+  }
+  function attachFileName(file){
+    var type = String((file && file.type) || '');
+    var name = String((file && file.name) || '').trim();
+    if (type.indexOf('image/') === 0 && isGenericImageName(name)){
+      var ext = type === 'image/jpeg' ? '.jpg' : type === 'image/gif' ? '.gif'
+              : type === 'image/webp' ? '.webp' : '.png';
+      return 'capture-' + attachStamp() + ext;
+    }
+    if (!name) return 'file-' + attachStamp();
+    return name;
+  }
+  function jpegName(file){
+    return attachFileName(file).replace(/\.[^./\\]+$/, '') + '.jpg';
+  }
+  /* 긴 변만 maxEdge 로 줄인 크기 */
+  function fitBox(w, h, maxEdge){
+    w = Math.max(1, Math.round(w || 0)); h = Math.max(1, Math.round(h || 0));
+    if (w <= maxEdge && h <= maxEdge) return {w:w, h:h};
+    if (w >= h) return {w:maxEdge, h:Math.max(1, Math.round(h * maxEdge / w))};
+    return {w:Math.max(1, Math.round(w * maxEdge / h)), h:maxEdge};
+  }
   function readAsBase64(blob, cb){
     var r = new FileReader();
     r.onload = function(){
@@ -2469,65 +2521,160 @@
     };
     r.readAsDataURL(blob);
   }
+  /* 사진은 올리기 전에 줄인다. 1920px·0.85 부터 시작해 650KB 이하가 될 때까지
+     해상도와 품질을 낮춰 보고, 끝까지 안 되면 마지막 결과를 그대로 돌려준다. */
   function compressImage(file, cb){
     var img = new Image();
     var url = URL.createObjectURL(file);
     img.onload = function(){
       URL.revokeObjectURL(url);
-      var maxEdge = 1400, w = img.width, h = img.height;
-      if (w > maxEdge || h > maxEdge){
-        if (w >= h){ h = Math.round(h * maxEdge / w); w = maxEdge; }
-        else { w = Math.round(w * maxEdge / h); h = maxEdge; }
+      var w0 = img.width || img.naturalWidth || 0, h0 = img.height || img.naturalHeight || 0;
+      var step = 0;
+      function attempt(){
+        if (step >= IMG_STEPS.length){ cb(null, 'image/jpeg'); return; }
+        var s = IMG_STEPS[step++];
+        var last = step >= IMG_STEPS.length;
+        var box = fitBox(w0, h0, s.edge);
+        var c = document.createElement('canvas');
+        c.width = box.w; c.height = box.h;
+        c.getContext('2d').drawImage(img, 0, 0, box.w, box.h);
+        c.toBlob(function(blob){
+          if (blob && (blob.size <= IMG_AUTO_MAX || last)) cb(blob, 'image/jpeg');
+          else attempt();
+        }, 'image/jpeg', s.q);
       }
-      var c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, 0, 0, w, h);
-      c.toBlob(function(blob){
-        if (!blob || blob.size > 700 * 1024){
-          c.toBlob(function(b2){ cb(b2, 'image/jpeg'); }, 'image/jpeg', 0.65);
-        } else {
-          cb(blob, 'image/jpeg');
-        }
-      }, 'image/jpeg', 0.82);
+      attempt();
     };
-    img.onerror = function(){ URL.revokeObjectURL(url); cb(file, file.type || 'image/jpeg'); };
+    img.onerror = function(){ URL.revokeObjectURL(url); cb(null, 'image/jpeg'); };
     img.src = url;
   }
-  elFileInput.addEventListener('change', function(){
-    var f = elFileInput.files && elFileInput.files[0];
-    if (!f) return;
-    var isImg = String(f.type || '').indexOf('image/') === 0;
-    if (isImg && f.size > 350 * 1024){
-      compressImage(f, function(blob, mime){
-        if (!blob || blob.size > 700 * 1024){
-          setStatus(false, '이미지가 너무 큽니다 (700KB 이하)');
+  function showAttachment(name, blob, mime, b64){
+    state.attachment = { filename: name, mime_type: mime || 'application/octet-stream', data_base64: b64 };
+    $('attachName').textContent = name;
+    $('attachSize').textContent = '(' + Math.max(1, Math.round(((blob && blob.size) || 0) / 1024)) + 'KB)';
+    elAttachBar.hidden = false;
+    syncSendState();
+  }
+  function clearAttachment(){
+    state.attachment = null;
+    if (elFileInput) elFileInput.value = '';
+    elAttachBar.hidden = true;
+    syncSendState();
+  }
+  /* 파일 선택 · 끌어다 놓기 · 붙여넣기 세 경로가 모두 이 함수로 모인다. */
+  function attachFile(file){
+    if (!file) return;
+    var type = String(file.type || '');
+    var isImg = type.indexOf('image/') === 0;
+    var animated = type === 'image/gif';       /* GIF 는 애니메이션이 날아가니 줄이지 않는다 */
+    if (isImg && !animated && file.size > IMG_AUTO_MAX){
+      var wasBig = file.size > ATTACH_MAX;
+      compressImage(file, function(blob, mime){
+        if (!blob || blob.size > ATTACH_MAX){
+          setStatus(false, ATTACH_TOO_BIG);
           clearAttachment();
           return;
         }
         readAsBase64(blob, function(b64){
-          var name = f.name.replace(/\.[^.]+$/, '') + '.jpg';
-          state.attachment = { filename: name, mime_type: mime, data_base64: b64 };
-          $('attachName').textContent = name;
-          $('attachSize').textContent = '(' + Math.max(1, Math.round(blob.size / 1024)) + 'KB)';
-          elAttachBar.hidden = false;
-          syncSendState();
+          showAttachment(jpegName(file), blob, mime || 'image/jpeg', b64);
+          if (wasBig) toast('사진을 줄여서 붙였어요');
         });
       });
       return;
     }
-    if (f.size > 700 * 1024){
-      setStatus(false, '파일은 700KB 이하만 첨부할 수 있어요');
+    if (file.size > ATTACH_MAX){
+      setStatus(false, ATTACH_TOO_BIG);
       clearAttachment();
       return;
     }
-    readAsBase64(f, function(b64){
-      state.attachment = { filename: f.name, mime_type: f.type || 'application/octet-stream', data_base64: b64 };
-      $('attachName').textContent = f.name;
-      $('attachSize').textContent = '(' + Math.max(1, Math.round(f.size / 1024)) + 'KB)';
-      elAttachBar.hidden = false;
-      syncSendState();
+    readAsBase64(file, function(b64){
+      showAttachment(attachFileName(file), file, type || 'application/octet-stream', b64);
     });
+  }
+  /* @test-end attach */
+  $('attachCancel').addEventListener('click', clearAttachment);
+  elFileInput.addEventListener('change', function(){
+    var f = elFileInput.files && elFileInput.files[0];
+    if (f) attachFile(f);
   });
+
+  /* ---------- 파일 끌어다 놓기 · Ctrl+V 붙여넣기 (피클 채팅처럼) ---------- */
+  /* @test-begin attach-inputs */
+  var elDropZone = $('dropZone');
+  var dragDepth = 0;
+  function chatReady(){ return !!state.key && !!elGate && elGate.hidden; }
+  function isFileDrag(e){
+    var dt = e && e.dataTransfer;
+    if (!dt) return false;
+    var types = dt.types;
+    if (types && types.length){
+      for (var i = 0; i < types.length; i++){
+        if (types[i] === 'Files') return true;
+      }
+      return false;                       /* 글자·링크 끌기에는 반응하지 않는다 */
+    }
+    return !!(dt.files && dt.files.length);
+  }
+  function firstTransferFile(dt){
+    if (!dt) return null;
+    if (dt.items && dt.items.length){
+      for (var i = 0; i < dt.items.length; i++){
+        var it = dt.items[i];
+        if (it && it.kind === 'file' && it.getAsFile){
+          var f = it.getAsFile();
+          if (f) return f;
+        }
+      }
+      return null;                        /* 항목은 있는데 파일이 없으면 글자 붙여넣기 */
+    }
+    return dt.files && dt.files.length ? dt.files[0] : null;
+  }
+  function showDropZone(on){
+    if (elDropZone) elDropZone.hidden = !on;
+  }
+  function onDragEnter(e){
+    if (!chatReady() || !isFileDrag(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    showDropZone(true);
+  }
+  function onDragOver(e){
+    if (!chatReady() || !isFileDrag(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer){ try { e.dataTransfer.dropEffect = 'copy'; } catch(err){} }
+    if (!dragDepth){ dragDepth = 1; showDropZone(true); }
+  }
+  /* 자식 요소 사이를 지날 때도 dragleave 가 오므로 깊이를 세어 깜빡이지 않게 한다 */
+  function onDragLeave(e){
+    if (!dragDepth) return;
+    dragDepth--;
+    if (dragDepth <= 0){ dragDepth = 0; showDropZone(false); }
+  }
+  function onDrop(e){
+    if (!isFileDrag(e)) return;
+    e.preventDefault();                   /* 브라우저가 파일을 열어 버리지 않게 */
+    dragDepth = 0;
+    showDropZone(false);
+    if (!chatReady()) return;
+    var f = firstTransferFile(e.dataTransfer);
+    if (f) attachFile(f);
+  }
+  function onPaste(e){
+    if (!chatReady()) return;
+    var t = e && e.target;
+    var tag = t && t.tagName ? String(t.tagName).toUpperCase() : '';
+    if (tag === 'INPUT' && t !== elInput) return;     /* 다른 입력칸 붙여넣기는 건드리지 않는다 */
+    var f = firstTransferFile(e && e.clipboardData);
+    if (!f) return;                       /* 일반 텍스트는 그대로 입력창에 들어간다 */
+    e.preventDefault();
+    attachFile(f);
+  }
+  document.addEventListener('dragenter', onDragEnter);
+  document.addEventListener('dragover', onDragOver);
+  document.addEventListener('dragleave', onDragLeave);
+  document.addEventListener('drop', onDrop);
+  document.addEventListener('paste', onPaste);
+  /* @test-end attach-inputs */
 
   /* ---------- send ---------- */
   var lastSent = {content:'', at:0};

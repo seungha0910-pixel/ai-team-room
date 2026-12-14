@@ -21,6 +21,13 @@ newMessages · nextLastId · appendMessages · loadMessages 원문을 마커
   - 조합이 끝난 직후 60ms 안의 Enter 도 전송되고, 두 번 눌러도 한 번만 나간다
   - 전송이 실패해도 입력창 끝에 쓸모없는 줄바꿈이 남지 않는다
   - 폰(거친 포인터)의 Enter 는 그대로 줄바꿈이다
+  - 첨부: 문서는 700KB 이하만, 넘으면 안내 문구가 뜨고 첨부는 비워진다
+  - 첨부: 650KB 를 넘는 사진은 1920→1440→1080→900px · 품질 0.85→0.45 로
+    줄여 650KB 이하가 되는 첫 결과를 쓰고, 끝까지 넘으면 안내 문구를 띄운다
+  - 첨부: 이름 없는 붙여넣기 캡처는 capture-YYYYMMDD-HHMMSS.png/.jpg 로 이름 붙는다
+  - 드래그: 파일을 끌면 안내 오버레이가 뜨고, 자식 요소를 지나도 깜빡이지 않으며,
+    놓으면 첨부되고 글자 드래그에는 반응하지 않는다
+  - 붙여넣기: 클립보드에 파일이 있으면 첨부만 하고, 글자만 있으면 입력창에 그대로 둔다
 """
 import json
 import os
@@ -72,7 +79,7 @@ FakeBox.prototype.count = function(id){ return this.innerHTML.split('data-id="' 
 var elMessages = new FakeBox();
 
 /* ---- 가짜 상태 · 서버 ---- */
-var state = {room:'general', messages:[], lastId:0, loading:false, reads:{}, markedId:0, timer:null, key:'k'};
+var state = {room:'general', messages:[], lastId:0, loading:false, reads:{}, markedId:0, timer:null, key:'k', attachment:null};
 var apiCalls = [];
 function api(q, opts){
   return new Promise(function(resolve, reject){ apiCalls.push({q:q, opts:opts, resolve:resolve, reject:reject}); });
@@ -100,9 +107,96 @@ function clearUnseen(){}
 function updateNewMsg(){}
 var unseen = 0;
 function updateRoomHeader(){}
-function setStatus(){}
+var statusCalls = [];
+function setStatus(ok, msg){ statusCalls.push({ok:ok, msg:msg}); }
 function openGate(){}
+var toastCalls = [];
+function toast(msg){ toastCalls.push(String(msg)); }
+function syncSendState(){}
 function ids(){ return state.messages.map(function(m){ return m.id; }).join(','); }
+
+/* ---- 첨부 테스트용 가짜 화면·브라우저 ---- */
+var fakeEls = {};
+function $(id){
+  if (!fakeEls[id]) fakeEls[id] = {id:id, textContent:'', hidden:true, value:'', files:null};
+  return fakeEls[id];
+}
+var elAttachBar = $('attachBar'), elFileInput = $('fileInput'), elGate = {hidden:true};
+function FakeFileReader(){ this.result = ''; }
+FakeFileReader.prototype.readAsDataURL = function(blob){
+  var b64 = (blob && blob.__b64) ? blob.__b64 : 'QUJD';
+  this.result = 'data:' + ((blob && blob.type) || 'application/octet-stream') + ';base64,' + b64;
+  if (this.onload) this.onload();
+};
+globalThis.FileReader = FakeFileReader;
+
+/* 가짜 이미지: blob URL 에 적어 둔 `WxH` 를 원본 크기로 쓴다. */
+var URL = {
+  createObjectURL: function(f){ return 'blob:' + ((f && f.w) || 1200) + 'x' + ((f && f.h) || 1200); },
+  revokeObjectURL: function(){}
+};
+function FakeImage(){ this.width = 0; this.height = 0; this.naturalWidth = 0; this.naturalHeight = 0; }
+Object.defineProperty(FakeImage.prototype, 'src', {
+  set: function(v){
+    var m = /(\d+)x(\d+)/.exec(String(v));
+    this.naturalWidth = this.width = m ? parseInt(m[1], 10) : 1200;
+    this.naturalHeight = this.height = m ? parseInt(m[2], 10) : 1200;
+    if (this.onload) this.onload();
+  },
+  get: function(){ return ''; }
+});
+globalThis.Image = FakeImage;
+
+/* 가짜 canvas: 픽셀 수 × 품질 × canvasBytesPerPx 를 JPEG 바이트로 친다. */
+var canvasLog = [];
+var canvasBytesPerPx = 0.4;
+function FakeCanvas(){ this.width = 0; this.height = 0; }
+FakeCanvas.prototype.getContext = function(){ return {drawImage: function(){}}; };
+FakeCanvas.prototype.toBlob = function(cb, mime, q){
+  canvasLog.push({w:this.width, h:this.height, q:q, mime:mime});
+  var size = Math.round(this.width * this.height * (q || 0.8) * canvasBytesPerPx);
+  cb({size:size, type:mime || 'image/jpeg', __b64:'QUJD'});
+};
+var docHandlers = {};
+var document = {
+  hidden: false,
+  createElement: function(tag){
+    if (String(tag).toLowerCase() === 'canvas') return new FakeCanvas();
+    return {style:{}};
+  },
+  addEventListener: function(type, fn){ (docHandlers[type] = docHandlers[type] || []).push(fn); }
+};
+function fireDoc(type, ev){ (docHandlers[type] || []).forEach(function(fn){ fn(ev); }); }
+function makeFile(name, type, size, w, h){
+  return {name:name, type:type, size:size, w:w, h:h};
+}
+function textDragEvent(type, target){
+  var dt = {types:['text/plain'], files:[], items:[{kind:'string', type:'text/plain'}]};
+  return {dataTransfer:dt, clipboardData:dt, target:target || null,
+          defaultPrevented:false, preventDefault:function(){ this.defaultPrevented = true; }};
+}
+function fileDragEvent(files, target){
+  files = files || [];
+  var items = files.map(function(f){ return {kind:'file', type:f.type, getAsFile:function(){ return f; }}; });
+  var dt = {types:['Files'], files:files, items:items};
+  return {dataTransfer:dt, clipboardData:dt, target:target || null,
+          defaultPrevented:false, preventDefault:function(){ this.defaultPrevented = true; }};
+}
+function resetAttach(){
+  state.attachment = null;
+  state.key = 'k';
+  elGate.hidden = true;
+  dragDepth = 0;
+  showDropZone(false);
+  $('attachName').textContent = '';
+  $('attachSize').textContent = '';
+  elAttachBar.hidden = true;
+  elFileInput.value = '';
+  statusCalls.length = 0;
+  toastCalls.length = 0;
+  canvasLog.length = 0;
+  canvasBytesPerPx = 0.4;
+}
 
 /* ---- 키보드 테스트용: 가짜 시계 · 타이머 · 입력창 · 멘션 팝업 ---- */
 var timers = [];
@@ -393,13 +487,157 @@ TESTS = r"""
   keydown({key:'Enter', code:'Enter', keyCode:13});
   ok('PC Enter: 전송', sendCalls.length === 1 && lastSend() === '안녕' && elInput.value === '', JSON.stringify(sendCalls));
 
+  /* ---------- 14. 첨부: 파일 선택 경로(attachFile) ---------- */
+  resetAttach();
+  attachFile(makeFile('보고서.hwp', 'application/x-hwp', 500 * 1024));
+  ok('첨부: 문서는 이름 그대로', !!state.attachment && state.attachment.filename === '보고서.hwp',
+     state.attachment && state.attachment.filename);
+  ok('첨부: mime 유지', state.attachment.mime_type === 'application/x-hwp', state.attachment.mime_type);
+  ok('첨부: 미리보기 바 열림', elAttachBar.hidden === false && $('attachName').textContent === '보고서.hwp');
+  ok('첨부: 용량 표시', $('attachSize').textContent === '(500KB)', $('attachSize').textContent);
+  ok('첨부: 작은 문서는 압축 시도 없음', canvasLog.length === 0, canvasLog.length);
+
+  resetAttach();
+  attachFile(makeFile('큰자료.pdf', 'application/pdf', 800 * 1024));
+  ok('첨부: 700KB 넘는 문서는 거절', state.attachment === null && elAttachBar.hidden === true);
+  ok('첨부: 문서 안내 문구', statusCalls.length === 1
+     && statusCalls[0].msg === '문서는 700KB 이하만 올릴 수 있어요 (큰 파일은 피클 톡이나 드라이브 링크로)',
+     JSON.stringify(statusCalls));
+
+  resetAttach();
+  attachFile(makeFile('큰사진.gif', 'image/gif', 800 * 1024, 800, 600));
+  ok('첨부: GIF 는 압축하지 않음', canvasLog.length === 0, canvasLog.length);
+  ok('첨부: 큰 GIF 도 안내 문구', state.attachment === null && statusCalls.length === 1);
+
+  /* 붙여넣은 캡처는 이름이 image.png 거나 없다 */
+  resetAttach();
+  attachFile(makeFile('image.png', 'image/png', 300 * 1024));
+  ok('첨부: image.png → capture 날짜 이름',
+     !!state.attachment && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+  resetAttach();
+  attachFile(makeFile('', 'image/png', 120 * 1024));
+  ok('첨부: 이름 없으면 capture',
+     !!state.attachment && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+  resetAttach();
+  attachFile(makeFile('', 'text/plain', 300));
+  ok('첨부: 이름 없는 일반 파일도 이름 붙음', !!state.attachment && /^file-\d{8}-\d{6}$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+
+  /* ---------- 15. 큰 사진 자동 압축 ---------- */
+  ok('압축: 1920·1440·1080·900 긴 변',
+     fitBox(4032, 3024, 1920).w === 1920 && fitBox(4032, 3024, 1920).h === 1440
+     && fitBox(3024, 4032, 1440).w === 1080 && fitBox(3024, 4032, 1440).h === 1440
+     && fitBox(800, 600, 1920).w === 800 && fitBox(800, 600, 1920).h === 600,
+     JSON.stringify([fitBox(4032,3024,1920), fitBox(3024,4032,1440), fitBox(800,600,1920)]));
+
+  resetAttach();
+  attachFile(makeFile('IMG_1234.jpg', 'image/jpeg', 5 * 1024 * 1024, 4032, 3024));
+  ok('압축: 650KB 넘는 사진은 바로 거절하지 않음', !!state.attachment, state.attachment && state.attachment.filename);
+  ok('압축: 1920→1440px 로 내려가며 3단계', canvasLog.length === 3, JSON.stringify(canvasLog));
+  ok('압축: 첫 단계는 1920px·0.85', !!canvasLog[0]
+     && canvasLog[0].w === 1920 && canvasLog[0].h === 1440 && canvasLog[0].q === 0.85, JSON.stringify(canvasLog[0]));
+  ok('압축: 마지막은 1440px·0.7', canvasLog[2] && canvasLog[2].w === 1440 && canvasLog[2].h === 1080 && canvasLog[2].q === 0.7,
+     JSON.stringify(canvasLog[2]));
+  ok('압축: 결과는 650KB 이하', $('attachSize').textContent === '(425KB)', $('attachSize').textContent);
+  ok('압축: 이름은 .jpg 유지', state.attachment.filename === 'IMG_1234.jpg', state.attachment.filename);
+  ok('압축: mime 은 image/jpeg', state.attachment.mime_type === 'image/jpeg', state.attachment.mime_type);
+  ok('압축: 줄였다고 알려 줌', toastCalls.length === 1 && toastCalls[0].indexOf('줄여서') !== -1, JSON.stringify(toastCalls));
+
+  /* 붙여넣은 큰 캡처도 capture-날짜.jpg 로 */
+  resetAttach();
+  attachFile(makeFile('', 'image/png', 3 * 1024 * 1024, 4032, 3024));
+  ok('압축: 캡처 이름은 capture-날짜.jpg',
+     !!state.attachment && /^capture-\d{8}-\d{6}\.jpg$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+
+  /* 1920px·0.85 로 이미 충분히 작으면 한 번에 끝난다 */
+  resetAttach();
+  canvasBytesPerPx = 0.1;
+  attachFile(makeFile('photo.jpg', 'image/jpeg', 2 * 1024 * 1024, 4032, 3024));
+  ok('압축: 한 번에 650KB 아래면 1단계', canvasLog.length === 1 && state.attachment.filename === 'photo.jpg', canvasLog.length);
+
+  /* 끝까지 줄여도 700KB 를 넘으면 안내 */
+  resetAttach();
+  canvasBytesPerPx = 3;
+  attachFile(makeFile('거대사진.jpg', 'image/jpeg', 9 * 1024 * 1024, 4032, 3024));
+  ok('압축 실패: 6단계 모두 시도', canvasLog.length === 6, canvasLog.length);
+  ok('압축 실패: 첨부 비우고 문서 안내', state.attachment === null && elAttachBar.hidden === true
+     && statusCalls.length === 1 && statusCalls[0].msg.indexOf('문서는 700KB 이하만 올릴 수 있어요') === 0,
+     JSON.stringify(statusCalls));
+
+  /* 첨부 취소 */
+  resetAttach();
+  attachFile(makeFile('a.txt', 'text/plain', 100));
+  clearAttachment();
+  ok('첨부 취소: 상태·바 비움', state.attachment === null && elAttachBar.hidden === true);
+
+  /* ---------- 16. 드래그 앤 드롭 ---------- */
+  resetAttach();
+  var dent = fileDragEvent([makeFile('메모.txt', 'text/plain', 1024)]);
+  fireDoc('dragenter', dent);
+  ok('드래그: 파일이면 기본동작 막고 안내 띄움', dent.defaultPrevented === true && $('dropZone').hidden === false);
+  fireDoc('dragenter', fileDragEvent([makeFile('메모.txt', 'text/plain', 1024)]));
+  ok('드래그: 자식으로 들어가도 안내 유지', dragDepth === 2 && $('dropZone').hidden === false, dragDepth);
+  fireDoc('dragover', fileDragEvent([makeFile('메모.txt', 'text/plain', 1024)]));
+  ok('드래그: dragover 는 깊이를 안 늘림', dragDepth === 2, dragDepth);
+  fireDoc('dragleave', {});
+  ok('드래그: 한 번 나가도 안 깜빡임', $('dropZone').hidden === false && dragDepth === 1, dragDepth);
+  fireDoc('dragleave', {});
+  ok('드래그: 다 나가면 안내 사라짐', $('dropZone').hidden === true && dragDepth === 0, dragDepth);
+
+  resetAttach();
+  fireDoc('dragenter', fileDragEvent([makeFile('사진.png', 'image/png', 200 * 1024)]));
+  var dropEv = fileDragEvent([makeFile('사진.png', 'image/png', 200 * 1024)]);
+  fireDoc('drop', dropEv);
+  ok('드롭: 기본동작 막고 첨부', dropEv.defaultPrevented === true && !!state.attachment
+     && state.attachment.filename === '사진.png', state.attachment && state.attachment.filename);
+  ok('드롭: 안내 닫힘', $('dropZone').hidden === true && dragDepth === 0);
+
+  resetAttach();
+  var textEv = textDragEvent('dragenter');
+  fireDoc('dragenter', textEv);
+  fireDoc('drop', textDragEvent('drop'));
+  ok('글자 드래그: 안내도 첨부도 없음', textEv.defaultPrevented === false && $('dropZone').hidden === true && state.attachment === null);
+
+  /* 게이트가 닫혀 있으면(비밀번호 화면) 첨부하지 않는다 */
+  resetAttach();
+  state.key = '';
+  var gateDrag = fileDragEvent([makeFile('a.txt', 'text/plain', 10)]);
+  fireDoc('dragenter', gateDrag);
+  ok('게이트 닫힘: 안내 안 띄움', gateDrag.defaultPrevented === false && $('dropZone').hidden === true);
+  fireDoc('drop', fileDragEvent([makeFile('a.txt', 'text/plain', 10)]));
+  ok('게이트 닫힘: 첨부 안 함', state.attachment === null);
+
+  /* ---------- 17. Ctrl+V 붙여넣기 ---------- */
+  resetAttach();
+  var pev = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], elInput);
+  fireDoc('paste', pev);
+  ok('붙여넣기: 파일이면 막고 첨부', pev.defaultPrevented === true && !!state.attachment
+     && /^capture-\d{8}-\d{6}\.png$/.test(state.attachment.filename), state.attachment && state.attachment.filename);
+  ok('붙여넣기: 미리보기 바 열림', elAttachBar.hidden === false);
+
+  resetAttach();
+  var ptext = textDragEvent('paste', elInput);
+  fireDoc('paste', ptext);
+  ok('붙여넣기: 글자만이면 그대로 입력창으로', ptext.defaultPrevented === false && state.attachment === null);
+
+  resetAttach();
+  var pother = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], {tagName:'INPUT'});
+  fireDoc('paste', pother);
+  ok('붙여넣기: 다른 입력칸은 건드리지 않음', pother.defaultPrevented === false && state.attachment === null);
+
+  resetAttach();
+  state.key = '';
+  var pgate = fileDragEvent([makeFile('', 'image/png', 300 * 1024)], elInput);
+  fireDoc('paste', pgate);
+  ok('붙여넣기: 게이트 닫힘에서는 무시', pgate.defaultPrevented === false && state.attachment === null);
+
   Date.now = realNow;
   globalThis.__out = results;
 })().catch(function(e){ globalThis.__out = [{name:'EXCEPTION', ok:false, extra:String((e && e.stack) || e)}]; });
 """
 
 SRC = (PRELUDE + "\n" + extract("message-merge") + "\n" + extract("appendMessages")
-       + "\n" + extract("loadMessages") + "\n" + extract("input-keys") + "\n" + TESTS)
+       + "\n" + extract("loadMessages") + "\n" + extract("input-keys")
+       + "\n" + extract("attach") + "\n" + extract("attach-inputs") + "\n" + TESTS)
 ctx = MiniRacer()
 ctx.eval(SRC)
 out = json.loads(ctx.eval("JSON.stringify(globalThis.__out || [])"))
