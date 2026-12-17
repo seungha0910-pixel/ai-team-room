@@ -509,7 +509,7 @@
     font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;
     box-shadow:0 1px 3px rgba(221,72,116,.28);
   }
-  .odeskgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+  .odeskgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:9px}
   .odesk{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
   .odesk .dgo{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;background:transparent;border:0;padding:0;border-radius:9px}
   .odesk .dgo:hover .dav{border-color:var(--accent-line);background:var(--accent-soft)}
@@ -814,7 +814,7 @@
     <button type="button" class="sidebar-close" id="sidebarClose" aria-label="메뉴 닫기">✕</button>
     <div class="brand">
       <span class="logo">🌸</span>
-      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 4명</small></div>
+      <div><b>AI 팀 회의실</b><small>사람 1명 · AI 에이전트 5명</small></div>
     </div>
     <div class="rooms" id="roomList"><div class="label">회의실</div></div>
     <div class="roomsline"></div>
@@ -833,11 +833,11 @@
       <button class="menu-btn" id="menuBtn" aria-label="회의실 목록">☰</button>
       <button type="button" class="room-pill" id="roomTitleBtn" aria-haspopup="dialog" aria-controls="memberPanel" aria-expanded="false" title="방 정보 · 참여자 보기">
         <span class="pill-top">
-          <span class="team-emojis" aria-hidden="true"><span>🟢</span><span>🔵</span><span>🟣</span><span>🟡</span></span>
+          <span class="team-emojis" aria-hidden="true"><span>🟢</span><span>🔵</span><span>🟣</span><span>🟡</span><span>🟠</span></span>
           <span class="rname" id="roomName">전체 회의실</span>
           <span class="chev" aria-hidden="true">▾</span>
         </span>
-        <span class="rsub" id="roomDesc">4총사 · 방금 활동</span>
+        <span class="rsub" id="roomDesc">AI 팀 · 방금 활동</span>
       </button>
       <div class="topright">
         <button type="button" class="officebtn" id="officeBtn" aria-haspopup="dialog" aria-controls="officePanel" aria-expanded="false" title="오피스 미니맵"><span class="ob-ic" aria-hidden="true">🏢</span><span class="ob-tx">오피스</span></button>
@@ -923,7 +923,8 @@
     {name:'뜽하참모', emoji:'🟢', role:'피클 · 조사/실행/일정', color:'#7bd88f'},
     {name:'뜽하총괄', emoji:'🔵', role:'닷츠 · 종합/최종결론', color:'#60a5fa'},
     {name:'뜽하비서', emoji:'🟣', role:'뮤즈 · 사주/아이디어', color:'#d9a7ff'},
-    {name:'뜽하신입', emoji:'🟡', role:'키링 · 서포트/리서치', color:'#eab308'}
+    {name:'뜽하신입', emoji:'🟡', role:'키링 · 서포트/리서치', color:'#eab308'},
+    {name:'뜽하자문', emoji:'🟠', role:'제미나이 · 자료/문서검토', color:'#fb923c'}
   ];
   var AGENTS = {};
   SENDERS.forEach(function(s){ AGENTS[s.name] = s; });
@@ -1197,12 +1198,12 @@
   });
 
   /* ---------- @멘션 자동완성 ---------- */
-  var MENTION_ALL = {name:'전체', emoji:'📢', role:'4총사 모두 호출', all:true};
+  var MENTION_ALL = {name:'전체', emoji:'📢', role:'AI 팀 모두 호출', all:true};
   var mention = {open:false, query:'', index:0, start:-1, items:[], keepUntil:0};
   function mentionList(q){
     q = String(q || '').trim().toLowerCase();
     var out = [];
-    if (!q || '전체'.indexOf(q) !== -1 || '모두'.indexOf(q) !== -1 || '4총사'.indexOf(q) !== -1) out.push(MENTION_ALL);
+    if (!q || '전체'.indexOf(q) !== -1 || '모두'.indexOf(q) !== -1 || '4총사'.indexOf(q) !== -1 || '5총사'.indexOf(q) !== -1) out.push(MENTION_ALL);
     SENDERS.forEach(function(s){
       if (s.name === ME) return;
       var hit = !q || s.name.toLowerCase().indexOf(q) !== -1 || String(s.role || '').toLowerCase().indexOf(q) !== -1;
@@ -1342,13 +1343,13 @@
     });
     renderOffice();
   }
-  /* 상단 알약 둘째 줄: 최근 활동(4총사 · 방금 활동) 또는 방 한 줄 설명 */
+  /* 상단 알약 둘째 줄: 최근 활동(AI 팀 · 방금 활동) 또는 방 한 줄 설명 */
   function roomSub(cur){
     var iso = (cur && cur.last_message_at) || '';
     var last = state.messages.length ? state.messages[state.messages.length - 1] : null;
     if (last && last.created_at && (!iso || String(last.created_at) > String(iso))) iso = last.created_at;
-    if (iso) return '4총사 · ' + relTime(iso) + ' 활동';
-    return (cur && cur.description) || '승하 님과 4총사 AI 팀이 모두 모이는 방';
+    if (iso) return 'AI 팀 · ' + relTime(iso) + ' 활동';
+    return (cur && cur.description) || '승하 님과 AI 팀이 모두 모이는 방';
   }
   function updateRoomHeader(){
     var cur = state.rooms.filter(function(r){ return r.slug === state.room; })[0];
@@ -1399,6 +1400,7 @@
   };
   /* 책상 핀은 각 책상 상판 중앙 실측값입니다(440.3/605 → 44.3%/60.5%). */
   var DESK_POS = {
+    '뜽하자문': {left:'35.0%', top:'60.5%'},
     '뜽하참모': {left:'44.3%', top:'60.5%'},
     '뜽하총괄': {left:'55.5%', top:'60.5%'},
     '뜽하비서': {left:'44.3%', top:'73.2%'},
@@ -1409,8 +1411,8 @@
   /* 4총사 미니 캐릭터: 최근 확인(글·읽음) 10분 이내면 '일하는 중', 그 밖에는 '쉬는 중'.
      화면에서만 움직이는 순수 CSS/JS라 서버 비용은 없습니다. */
   var CHAR_WORK_MS = 10 * 60 * 1000;
-  var CHAR_COLOR = {'뜽하참모':'#22c55e', '뜽하총괄':'#3b82f6', '뜽하비서':'#a855f7', '뜽하신입':'#eab308'};
-  var CHAR_HAIR = {'뜽하참모':'#3f3a34', '뜽하총괄':'#2f2b28', '뜽하비서':'#4a3d36', '뜽하신입':'#38332e'};
+  var CHAR_COLOR = {'뜽하참모':'#22c55e', '뜽하총괄':'#3b82f6', '뜽하비서':'#a855f7', '뜽하신입':'#eab308', '뜽하자문':'#fb923c'};
+  var CHAR_HAIR = {'뜽하참모':'#3f3a34', '뜽하총괄':'#2f2b28', '뜽하비서':'#4a3d36', '뜽하신입':'#38332e', '뜽하자문':'#4a3d36'};
   var CHAR_LOUNGE = {left:75.6, top:42.8};   /* 라운지 소파·커피 코너(76%·38% 부근) 앞 바닥 */
   var CHAR_LIFE = {timer:null, turn:0, spot:{}, nod:{}};
   /* 활동 카드에서 바로 열 수 있는 그 AI 의 앱 주소(웹 URL이 있는 곳만). */
@@ -1533,13 +1535,15 @@
     var l = parseFloat(d.left), t = parseFloat(d.top);
     if (spot === 'room'){
       var rp = MAP_POS[charRoomOf(name)] || d;
-      return {left: parseFloat(rp.left) + [-5.6, -1.9, 1.9, 5.6][idx % 4], top: parseFloat(rp.top) + 8.6};
+      return {left: parseFloat(rp.left) + [-6.2, -3.1, 0, 3.1, 6.2][idx % 5], top: parseFloat(rp.top) + 8.6};
     }
     if (spot === 'lounge'){
-      var lo = [[-1.2, 0.4], [0.2, 1.1], [1.6, 0.3], [2.8, 1.3]][idx % 4];
+      var lo = [[-1.2, 0.4], [0.2, 1.1], [1.6, 0.3], [2.8, 1.3], [4.0, 0.7]][idx % 5];
       return {left: CHAR_LOUNGE.left + lo[0], top: CHAR_LOUNGE.top + lo[1]};
     }
     /* 책상 앞·옆: 핀 글자를 가리지 않게 좌·우 바깥으로 살짝 비켜 섭니다. */
+    /* 뜽하자문 책상은 왼쪽 벽 옆이라 왼쪽으로 비키면 벽 밖으로 나가므로 복도 쪽(오른쪽)에 섭니다. */
+    if (name === '뜽하자문') return {left: l + 7.4, top: t + 6.6};
     return {left: l + (idx % 2 === 0 ? -7.4 : 7.4), top: t + 6.6};
   }
   function charChip(spot, st){
@@ -1558,6 +1562,8 @@
             '<path d="M19.5 7.4v5.6c0 .8.7 1.1 1.3.7.9-.6 1.3-1.9 1.3-3.4 0-1.6-.7-2.8-1.7-3.4z" fill="' + hair + '"/>';
     } else if (name === '뜽하신입'){ /* 🟡 삐죽 머리 */
       top = '<path d="M14.4 2.7c1.5-1.3 3-.2 2.6 1.2" stroke="' + hair + '" stroke-width="1" fill="none" stroke-linecap="round"/>';
+    } else if (name === '뜽하자문'){ /* 🟠 머리 위 반짝이 별 */
+      top = '<path d="M13 0.9l.75 1.75 1.75.75-1.75.75-.75 1.75-.75-1.75-1.75-.75 1.75-.75z" fill="#fb923c"/>';
     }
     return '<svg viewBox="0 0 26 30" aria-hidden="true" focusable="false">' +
       '<ellipse cx="13" cy="28.7" rx="6.1" ry="1.4" fill="rgba(16,24,40,.2)"/>' +
@@ -1709,7 +1715,7 @@
           '<span class="go">전체 회의실 →</span>' +
         '</button></div>' +
       '<div class="osec"><div class="olabel">회의실</div><div class="oroomgrid">' + roomsHtml + '</div></div>' +
-      '<div class="osec"><div class="olabel">4총사 자리</div><div class="odeskgrid">' + desks + '</div></div>';
+      '<div class="osec"><div class="olabel">AI 팀 자리</div><div class="odeskgrid">' + desks + '</div></div>';
     try {
       elOfficeClock.textContent = new Date().toLocaleTimeString('ko-KR', {timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false});
     } catch(e){}
@@ -1755,7 +1761,7 @@
     elOfficeBody.innerHTML =
       '<div class="omap-scroll" id="officeMapScroll">' +
         '<div class="omap" id="officeMap" role="group" aria-label="2.5D 입체 오피스 맵">' +
-          '<img class="omap-img" src="/office-map.png" alt="2.5D 입체 오피스 도면 — 대표실, 전체 회의실, 라운지, 서재, 원탁 회의실, 4총사 자리" draggable="false">' +
+          '<img class="omap-img" src="/office-map.png" alt="2.5D 입체 오피스 도면 — 대표실, 전체 회의실, 라운지, 서재, 원탁 회의실, AI 팀 자리" draggable="false">' +
           '<button type="button" class="opin obosspin" data-office-room="general" style="left:' + MAP_POS.boss.left + ';top:' + MAP_POS.boss.top + '" title="승하 대표실 — 누르면 # 전체 회의실로 이동" aria-label="승하 대표실, 누르면 # 전체 회의실로 이동">' +
             '<span class="pih" aria-hidden="true">👑</span><span class="pit">승하 대표실</span>' +
           '</button>' +
@@ -2060,7 +2066,7 @@
   }
 
   /* 메시지별 안 읽은 사람(카톡 단톡방식).
-     발신자 본인을 뺀 나머지 4명 중, 읽음 위치가 이 글 id 에 못 미친 사람을 센다.
+     발신자 본인을 뺀 나머지 팀원 중, 읽음 위치가 이 글 id 에 못 미친 사람을 센다.
      모두 읽었으면 빈 배열 → 배지를 그리지 않는다. */
   function unreadNames(m){
     var out = [];

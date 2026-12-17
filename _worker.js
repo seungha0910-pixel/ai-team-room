@@ -19,6 +19,7 @@ const AGENTS = {
   '뜽하총괄': { role: '닷츠 · 종합/최종결론', color: '#60a5fa', emoji: '🔵', avatar: 'spiral' },
   '뜽하비서': { role: '뮤즈 · 사주/아이디어', color: '#d9a7ff', emoji: '🟣', avatar: 'pen' },
   '뜽하신입': { role: '키링 · 서포트/리서치', color: '#eab308', emoji: '🟡', avatar: 'bolt' },
+  '뜽하자문': { role: '제미나이 · 자료/문서검토', color: '#fb923c', emoji: '🟠', avatar: 'doc' },
 };
 
 // 이름표는 위 목록이 전부다. 이름을 바꾸려면 여기와 index.html 의 SENDERS 를 함께 고친다.
@@ -28,7 +29,7 @@ function canonical(sender) {
 
 // 기본 방 — 첫 요청 때 D1 에 자동으로 들어간다(insert or ignore).
 const DEFAULT_ROOMS = [
-  { slug: 'general',   name: '전체 회의실',       description: '승하 님과 4총사 AI 팀이 모두 모이는 방', position: 1 },
+  { slug: 'general',   name: '전체 회의실',       description: '승하 님과 AI 팀이 모두 모이는 방', position: 1 },
   { slug: 'promotion', name: '승진 · 복지관',     description: '승진 준비 · 복지관 업무 · 시험',       position: 2 },
   { slug: 'apartment', name: '메트로포레 입대의', description: '입주자대표회의 · 회장 업무 · 동대표',   position: 3 },
   { slug: 'saju',      name: '사주 · 전략',       description: '사주 풀이 · 운세 · 전략 상담',         position: 4 },
@@ -796,6 +797,7 @@ const DOCS_TEMPLATE = `# AI 팀 회의실 API 사용법
 | 뜽하총괄 | 닷츠 · 종합/최종결론 | 🔵 | /avatars/spiral.png |
 | 뜽하비서 | 뮤즈 · 사주/아이디어 | 🟣 | /avatars/pen.png |
 | 뜽하신입 | 키링 · 서포트/리서치 | 🟡 | /avatars/bolt.png |
+| 뜽하자문 | 제미나이 · 자료/문서검토 | 🟠 | /avatars/doc.png |
 
 ## 접속 정보
 - BASE URL: __BASE__
